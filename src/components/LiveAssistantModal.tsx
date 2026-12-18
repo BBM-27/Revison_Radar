@@ -1,0 +1,379 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
+import { CheckCircle2, FileText, Mic, MicOff, Send, Volume2, VolumeX, X } from "lucide-react";
+import { formatMinutes, parseISODate, type Exam, type SubjectStat } from "../lib/study";
+import { playWavBase64, speakText, stopSpeaking } from "../lib/speech";
+import { useHandsFreeVoice } from "../lib/useHandsFreeVoice";
+import { CurvedCloudVisualizer } from "./CurvedCloudVisualizer";
+
+interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  loggedSummary?: string;
+}
+
+interface ParsedLog {
+  subject: string;
+  topic: string;
+  minutes: number;
+  confidence: number;
+  date: string;
+}
+
+interface LiveAssistantModalProps {
+  open: boolean;
+  onClose: () => void;
+  today: string;
+  subjects: string[];
+  studentName: string;
+  weekMinutes: number;
+  goalMinutes: number;
+  streak: number;
+  weakest: SubjectStat | null;
+  neglected: Array<{ subject: string; daysSince: number; lastTopic: string }>;
+  exams: Exam[];
+  onSaveLog: (log: ParsedLog) => void;
+}
+
+export function LiveAssistantModal({
+  open,
+  onClose,
+  today,
+  subjects,
+  studentName,
+  weekMinutes,
+  goalMinutes,
+  streak,
+  weakest,
+  neglected,
+  exams,
+  onSaveLog,
+}: LiveAssistantModalProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [showTranscript, setShowTranscript] = useState(false);
+  const [textInput, setTextInput] = useState("");
+  const [sending, setSending] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [micPaused, setMicPaused] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      stopSpeaking();
+      setShowTranscript(false);
+      return;
+    }
+    speakText("I'm listening. Ask any study doubt or tell me what you studied.", {
+      muted,
+      onStart: () => setSpeaking(true),
+      onEnd: () => setSpeaking(false),
+    });
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
+  useEffect(() => {
+    if (showTranscript) {
+      scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+    }
+  }, [messages, showTranscript]);
+
+  async function sendToLiveAssistant(payload: { audioBase64?: string; mimeType?: string; text?: string }) {
+    setSending(true);
+    stopSpeaking();
+
+    try {
+      const res = await fetch("/api/coach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "live_assistant",
+          ...payload,
+          includeAudio: !muted,
+          today,
+          subjects,
+          studentName,
+          weekMinutes,
+          goalMinutes,
+          streak,
+          weakest,
+          neglected,
+          exams,
+          history: messages.slice(-6).map((m) => ({ role: m.role, text: m.text })),
+        }),
+      });
+
+      if (!res.ok) {
+        setSending(false);
+        return;
+      }
+
+      const data = (await res.json()) as {
+        transcript?: string;
+        intent?: "log_session" | "answer" | "ignore";
+        reply?: string;
+        audioBase64?: string | null;
+        log?: { subject?: string; topic?: string; minutes?: number; date?: string } | null;
+      };
+
+      // Ignore background noise / silence cleanly without polluting UI
+      if (data.intent === "ignore" || (!data.transcript?.trim() && !payload.text)) {
+        setSending(false);
+        return;
+      }
+
+      const userText = (data.transcript || payload.text || "").trim();
+      const assistantText = (data.reply || "").trim();
+      if (!assistantText) {
+        setSending(false);
+        return;
+      }
+
+      let loggedSummary: string | undefined;
+      if (data.intent === "log_session" && data.log?.subject) {
+        const validDate =
+          data.log.date && parseISODate(data.log.date) && data.log.date <= today
+            ? data.log.date
+            : today;
+        const minutes = Math.max(1, Math.min(720, Math.round(Number(data.log.minutes) || 25)));
+        const subject = String(data.log.subject).trim();
+        const topic = String(data.log.topic || "").trim();
+
+        onSaveLog({ subject, topic, minutes, confidence: 3, date: validDate });
+        loggedSummary = `Logged ${subject}${topic ? ` · ${topic}` : ""} (${formatMinutes(minutes)})`;
+      }
+
+      setMessages((prev) => [
+        ...prev,
+        { id: `u-${Date.now()}`, role: "user", text: userText },
+        { id: `a-${Date.now() + 1}`, role: "assistant", text: assistantText, loggedSummary },
+      ]);
+
+      if (data.audioBase64) {
+        const played = await playWavBase64(data.audioBase64, {
+          muted,
+          onStart: () => setSpeaking(true),
+          onEnd: () => setSpeaking(false),
+        });
+        if (!played) {
+          speakText(assistantText, {
+            muted,
+            onStart: () => setSpeaking(true),
+            onEnd: () => setSpeaking(false),
+          });
+        }
+      } else {
+        speakText(assistantText, {
+          muted,
+          onStart: () => setSpeaking(true),
+          onEnd: () => setSpeaking(false),
+        });
+      }
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const { status: vadStatus, level: micLevel, error: micError } = useHandsFreeVoice({
+    active: open && !micPaused,
+    paused: sending || speaking,
+    onUtterance: async (audioBase64, mimeType) => {
+      await sendToLiveAssistant({ audioBase64, mimeType });
+    },
+  });
+
+  if (!open) return null;
+
+  const vizMode = speaking
+    ? "speaking"
+    : sending
+      ? "thinking"
+      : vadStatus === "hearing"
+        ? "hearing"
+        : vadStatus === "listening" || vadStatus === "calibrating"
+          ? "listening"
+          : "idle";
+
+  const statusLabel = micPaused
+    ? "Paused"
+    : speaking
+      ? "Speaking"
+      : sending
+        ? "Thinking"
+        : vadStatus === "calibrating"
+          ? "Calibrating…"
+          : vadStatus === "hearing"
+            ? "Hearing you"
+            : vadStatus === "listening"
+              ? "Live · Listening"
+              : "Live";
+
+  function handleTextSubmit(e: FormEvent) {
+    e.preventDefault();
+    const clean = textInput.trim();
+    if (!clean || sending) return;
+    setTextInput("");
+    void sendToLiveAssistant({ text: clean });
+  }
+
+  return (
+    <>
+      {/* Curved Cloud Visualizer in the dotted background behind all panels */}
+      {createPortal(
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[1]">
+          <CurvedCloudVisualizer mode={vizMode} level={micLevel} />
+        </div>,
+        document.body,
+      )}
+
+      {/* Optional Translucent Transcript Drawer (only shown when Transcribe is toggled) */}
+      {showTranscript && (
+        <div
+          role="dialog"
+          aria-label="Live transcript"
+          className="fade-in fixed inset-x-4 bottom-36 z-40 mx-auto flex max-h-[55vh] max-w-lg flex-col rounded-2xl border border-white/20 bg-[#0c0f14]/45 p-4 text-ink shadow-2xl backdrop-blur-md md:bottom-24"
+        >
+          <div className="flex items-center justify-between border-b border-line pb-2.5">
+            <span className="text-xs font-bold tracking-wide text-mustard uppercase">
+              Transcript
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowTranscript(false)}
+              aria-label="Hide transcript"
+              className="grid h-7 w-7 place-items-center rounded-lg text-faded hover:text-ink"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div ref={scrollRef} className="mt-3 flex-1 space-y-2.5 overflow-y-auto pr-1">
+            {messages.length === 0 ? (
+              <p className="py-4 text-center text-xs text-faded">
+                No conversation yet — speak naturally to ask a doubt or log a session.
+              </p>
+            ) : (
+              messages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"}`}
+                >
+                  <div
+                    className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${
+                      msg.role === "user"
+                        ? "bg-mustard font-semibold text-[#08090c]"
+                        : "border border-line bg-white/[0.04] text-ink"
+                    }`}
+                  >
+                    {msg.text}
+                  </div>
+                  {msg.loggedSummary && (
+                    <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#6ee7b7]">
+                      <CheckCircle2 className="h-3 w-3" /> {msg.loggedSummary}
+                    </span>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+
+          <form onSubmit={handleTextSubmit} className="mt-3 flex gap-2 border-t border-line pt-3">
+            <input
+              type="text"
+              value={textInput}
+              onChange={(e) => setTextInput(e.target.value)}
+              placeholder="Type a doubt or session…"
+              aria-label="Type to live assistant"
+              className="input min-w-0 flex-1 text-xs"
+            />
+            <button
+              type="submit"
+              disabled={sending || !textInput.trim()}
+              aria-label="Send message"
+              className="grid min-h-11 w-11 shrink-0 place-items-center rounded-xl bg-mustard text-[#08090c] disabled:opacity-45"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Compact Floating Live Control Pill */}
+      <div
+        role="region"
+        aria-label="Live voice controls"
+        className="pop fixed bottom-20 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/20 bg-[#0c0f14]/55 px-3 py-2 text-ink shadow-2xl backdrop-blur-md md:bottom-6"
+      >
+        <span
+          className={`h-2.5 w-2.5 rounded-full ${
+            vadStatus === "hearing"
+              ? "bg-coral"
+              : speaking
+                ? "bg-mustard"
+                : micPaused
+                  ? "bg-faded"
+                  : "bg-teal-deep"
+          }`}
+        />
+        <span className="px-1 font-mono text-xs font-semibold whitespace-nowrap">{statusLabel}</span>
+
+        <button
+          type="button"
+          onClick={() => setShowTranscript((s) => !s)}
+          aria-pressed={showTranscript}
+          className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition ${
+            showTranscript
+              ? "border-mustard bg-mustard text-[#08090c]"
+              : "border-line text-ink hover:border-mustard/50"
+          }`}
+        >
+          <FileText className="h-3.5 w-3.5" />
+          Transcribe
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMicPaused((p) => !p)}
+          aria-label={micPaused ? "Resume mic" : "Pause mic"}
+          className={`grid h-9 w-9 place-items-center rounded-full border transition ${
+            micPaused ? "border-coral/50 text-coral" : "border-line text-mustard"
+          }`}
+        >
+          {micPaused ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (!muted) stopSpeaking();
+            setMuted((m) => !m);
+          }}
+          aria-label={muted ? "Unmute voice" : "Mute voice"}
+          className="grid h-9 w-9 place-items-center rounded-full border border-line text-ink"
+        >
+          {muted ? <VolumeX className="h-4 w-4 text-faded" /> : <Volume2 className="h-4 w-4 text-mustard" />}
+        </button>
+
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="End live session"
+          className="grid h-9 w-9 place-items-center rounded-full border border-line text-faded hover:border-coral/50 hover:text-coral"
+        >
+          <X className="h-4 w-4" />
+        </button>
+
+        {micError && (
+          <span className="sr-only" role="alert">
+            {micError}
+          </span>
+        )}
+      </div>
+    </>
+  );
+}
