@@ -225,7 +225,7 @@ export function LiveAssistantModal({
     <>
       {/* Curved Cloud Visualizer in the dotted background behind all panels */}
       {createPortal(
-        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[1]">
+        <div className="pointer-events-none fixed inset-x-0 bottom-14 z-[1] md:bottom-0">
           <CurvedCloudVisualizer mode={vizMode} level={micLevel} />
         </div>,
         document.body,
@@ -236,7 +236,7 @@ export function LiveAssistantModal({
         <div
           role="dialog"
           aria-label="Live transcript"
-          className="fade-in fixed inset-x-4 bottom-36 z-40 mx-auto flex max-h-[55vh] max-w-lg flex-col rounded-2xl border border-white/20 bg-[#0c0f14]/45 p-4 text-ink shadow-2xl backdrop-blur-md md:bottom-24"
+          className="fade-in fixed inset-x-4 bottom-36 z-[60] mx-auto flex max-h-[55vh] max-w-lg flex-col rounded-2xl border border-white/20 bg-[#0c0f14]/45 p-4 text-ink shadow-2xl backdrop-blur-md md:bottom-24"
         >
           <div className="flex items-center justify-between border-b border-line pb-2.5">
             <span className="text-xs font-bold tracking-wide text-mustard uppercase">
@@ -307,7 +307,7 @@ export function LiveAssistantModal({
       <div
         role="region"
         aria-label="Live voice controls"
-        className="pop fixed bottom-20 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/20 bg-[#0c0f14]/55 px-3 py-2 text-ink shadow-2xl backdrop-blur-md md:bottom-6"
+        className="pop fixed bottom-20 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/20 bg-[#0c0f14]/55 px-3 py-2 text-ink shadow-2xl backdrop-blur-md md:bottom-6"
       >
         <span
           className={`h-2.5 w-2.5 rounded-full ${

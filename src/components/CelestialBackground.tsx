@@ -67,6 +67,14 @@ export function CelestialBackground() {
       pointer.active = true;
     }
 
+    function onTouchMove(e: TouchEvent) {
+      if (e.touches.length > 0) {
+        pointer.x = e.touches[0].clientX;
+        pointer.y = e.touches[0].clientY;
+        pointer.active = true;
+      }
+    }
+
     function onPointerLeave() {
       pointer.active = false;
     }
@@ -101,7 +109,7 @@ export function CelestialBackground() {
         dot.x += dot.vx;
         dot.y += dot.vy;
 
-        const twinkle = reducedMotion ? 0.15 : 0.12 + 0.08 * Math.sin(now * dot.speed * 1.4 + dot.phase);
+        const twinkle = reducedMotion ? 0.2 : 0.16 + 0.12 * Math.sin(now * dot.speed * 1.4 + dot.phase);
         const alpha = Math.min(0.85, twinkle + pull * 0.55);
         const r = dot.baseRadius + pull * 1.15;
 
@@ -123,13 +131,21 @@ export function CelestialBackground() {
     rafId = window.requestAnimationFrame(render);
     window.addEventListener("resize", initDots);
     window.addEventListener("pointermove", onPointerMove, { passive: true });
+    window.addEventListener("pointerdown", onPointerMove, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: true });
+    window.addEventListener("touchstart", onTouchMove, { passive: true });
     document.addEventListener("pointerleave", onPointerLeave);
+    window.addEventListener("touchend", onPointerLeave, { passive: true });
 
     return () => {
       window.cancelAnimationFrame(rafId);
       window.removeEventListener("resize", initDots);
       window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerdown", onPointerMove);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("touchstart", onTouchMove);
       document.removeEventListener("pointerleave", onPointerLeave);
+      window.removeEventListener("touchend", onPointerLeave);
     };
   }, []);
 

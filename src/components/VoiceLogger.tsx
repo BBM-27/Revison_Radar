@@ -23,6 +23,8 @@ interface VoiceLoggerProps {
   neglected: Array<{ subject: string; daysSince: number; lastTopic: string }>;
   exams: Exam[];
   onSaveLog: (log: ParsedVoiceLog) => void;
+  liveOpen?: boolean;
+  onLiveOpenChange?: (open: boolean) => void;
 }
 
 export function VoiceLogger({
@@ -36,8 +38,15 @@ export function VoiceLogger({
   neglected,
   exams,
   onSaveLog,
+  liveOpen: controlledOpen,
+  onLiveOpenChange,
 }: VoiceLoggerProps) {
-  const [liveOpen, setLiveOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const liveOpen = controlledOpen ?? internalOpen;
+  const setLiveOpen = (next: boolean) => {
+    setInternalOpen(next);
+    onLiveOpenChange?.(next);
+  };
 
   return (
     <>
@@ -58,20 +67,22 @@ export function VoiceLogger({
         </button>
       </section>
 
-      <LiveAssistantModal
-        open={liveOpen}
-        onClose={() => setLiveOpen(false)}
-        today={today}
-        subjects={subjects}
-        studentName={studentName}
-        weekMinutes={weekMinutes}
-        goalMinutes={goalMinutes}
-        streak={streak}
-        weakest={weakest}
-        neglected={neglected}
-        exams={exams}
-        onSaveLog={onSaveLog}
-      />
+      {controlledOpen === undefined && (
+        <LiveAssistantModal
+          open={liveOpen}
+          onClose={() => setLiveOpen(false)}
+          today={today}
+          subjects={subjects}
+          studentName={studentName}
+          weekMinutes={weekMinutes}
+          goalMinutes={goalMinutes}
+          streak={streak}
+          weakest={weakest}
+          neglected={neglected}
+          exams={exams}
+          onSaveLog={onSaveLog}
+        />
+      )}
     </>
   );
 }

@@ -8,6 +8,7 @@ import {
   Clock3,
   Download,
   Flame,
+  Headphones,
   History as HistoryIcon,
   LayoutDashboard,
   LifeBuoy,
@@ -31,8 +32,10 @@ import { CelestialClock } from "./components/CelestialClock";
 import { CursorTrail } from "./components/CursorTrail";
 import { ExamAiHub } from "./components/ExamAiHub";
 import { LandingScreen } from "./components/LandingScreen";
+import { LiveAssistantModal } from "./components/LiveAssistantModal";
 import { LogForm, type LogFormState as FormState } from "./components/LogForm";
 import { SubjectDumpling } from "./components/SubjectDumpling";
+import { StudyZoneView } from "./components/StudyZoneModal";
 import { VoiceLogger } from "./components/VoiceLogger";
 import {
   CONFIDENCE_LABELS,
@@ -206,7 +209,7 @@ type ConfirmAction =
   | { kind: "reset" }
   | null;
 
-type TabId = "dashboard" | "history" | "analytics" | "tools";
+type TabId = "dashboard" | "history" | "analytics" | "tools" | "study";
 
 const OTHER = "__other";
 
@@ -216,6 +219,7 @@ export default function App() {
   const [goalSetAt, setGoalSetAt] = useState<string | null>(loadGoalSetAt);
   const [activeTab, setActiveTab] = useState<TabId>("dashboard");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [liveOpen, setLiveOpen] = useState(false);
   const [logModalOpen, setLogModalOpen] = useState(false);
   const [today] = useState(todayISO);
   const [entries, setEntries] = useState<StudyEntry[]>(loadEntries);
@@ -344,6 +348,30 @@ export default function App() {
     const maxCount = Math.max(...topics.map((t) => t.count), 1);
     return { stat, topics, maxCount };
   });
+
+  const analyticsInsights = (() => {
+    const totalSessions = scopedChartEntries.length;
+    const avgMinutes = totalSessions ? Math.round(chartTotal / totalSessions) : 0;
+    const avgConfidence = totalSessions
+      ? scopedChartEntries.reduce((s, e) => s + e.confidence, 0) / totalSessions
+      : 0;
+    const strongest =
+      chartStats.length > 0
+        ? [...chartStats].sort(
+            (a, b) => b.averageConfidence - a.averageConfidence || b.minutes - a.minutes,
+          )[0]
+        : null;
+    const peakDay =
+      dailySeries.some((d) => d.minutes > 0)
+        ? [...dailySeries].sort((a, b) => b.minutes - a.minutes)[0]
+        : null;
+    const confidenceCounts = [1, 2, 3, 4, 5].map((level) => ({
+      level,
+      label: CONFIDENCE_LABELS[level],
+      count: scopedChartEntries.filter((e) => e.confidence === level).length,
+    }));
+    return { totalSessions, avgMinutes, avgConfidence, strongest, peakDay, confidenceCounts };
+  })();
 
   const dailyNeeded =
     remainingMinutes > 0 ? Math.max(5, Math.ceil(remainingMinutes / 7 / 5) * 5) : 0;
@@ -729,7 +757,30 @@ export default function App() {
                 neglected={neglected}
                 exams={exams}
                 onSaveLog={addVoiceEntry}
+                liveOpen={liveOpen}
+                onLiveOpenChange={setLiveOpen}
               />
+
+              <section
+                className="card flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5"
+                aria-label="Study Zone launcher"
+              >
+                <div className="min-w-0">
+                  <p className="flex items-center gap-2 text-sm font-bold text-ink">
+                    <Headphones className="h-4 w-4 text-mustard" /> Study Zone
+                  </p>
+                  <p className="mt-0.5 text-xs text-faded">
+                    Animated study room, calm lo-fi music, live &amp; focus clocks, and AI
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => switchTab("study")}
+                  className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-mustard/50 bg-mustard/15 px-4 text-sm font-bold text-mustard transition hover:bg-mustard hover:text-[#08090c]"
+                >
+                  <Headphones className="h-4.5 w-4.5" /> Enter Study Zone
+                </button>
+              </section>
             </div>
 
             {/* Circular Weekly Goal + Today's study + Study streak */}
@@ -820,68 +871,6 @@ export default function App() {
               </div>
             </div>
           </div>
-
-          {subjectTopicCards.length > 0 && (
-            <div className="mt-6">
-              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="font-display text-xl font-bold">
-                  Subject &amp; topic breakdown
-                </h3>
-                <p className="text-xs font-semibold text-faded">
-                  {chartScope === "week" ? "Last 7 days" : "All time"} · {subjectTopicCards.length}{" "}
-                  {subjectTopicCards.length === 1 ? "subject" : "subjects"}
-                </p>
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {subjectTopicCards.map(({ stat, topics, maxCount }) => {
-                  const colour = colourForSubject(stat.subject);
-                  return (
-                    <div
-                      key={stat.subject}
-                      className="card p-4 sm:p-5"
-                      style={{ borderTop: `3px solid ${colour.solid}` }}
-                    >
-                      <div className="flex items-center gap-3">
-                        <SubjectDumpling subject={stat.subject} size={36} />
-                        <div className="min-w-0 flex-1">
-                          <h4 className="truncate font-display text-base font-bold text-ink">
-                            {stat.subject}
-                          </h4>
-                          <p className="text-xs font-semibold text-faded">
-                            {stat.sessions} {stat.sessions === 1 ? "session" : "sessions"} ·{" "}
-                            {formatMinutes(stat.minutes)}
-                          </p>
-                        </div>
-                      </div>
-
-                      <ul className="mt-3.5 space-y-2.5">
-                        {topics.map((t) => (
-                          <li key={t.topic}>
-                            <div className="flex items-center justify-between gap-2 text-xs">
-                              <span className="truncate font-bold text-ink">{t.topic}</span>
-                              <span className="shrink-0 font-semibold text-faded whitespace-nowrap">
-                                <strong className="text-ink">{t.count}×</strong> ·{" "}
-                                {formatMinutes(t.minutes)}
-                              </span>
-                            </div>
-                            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-cream">
-                              <div
-                                className="h-full rounded-full"
-                                style={{
-                                  width: `${Math.max(12, (t.count / maxCount) * 100)}%`,
-                                  background: colour.solid,
-                                }}
-                              />
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </section>
         </>
         )}
@@ -978,6 +967,59 @@ export default function App() {
             <h2 className="mt-1.5 font-display text-3xl font-black tracking-tight sm:text-4xl">
               Study breakdown & pace
             </h2>
+          </div>
+
+          {/* Analytics Summary KPIs */}
+          <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="card p-4">
+              <p className="text-[11px] font-bold tracking-wider text-faded uppercase">
+                Avg session
+              </p>
+              <p className="mt-1 font-display text-2xl font-black text-ink">
+                {analyticsInsights.avgMinutes > 0 ? formatMinutes(analyticsInsights.avgMinutes) : "—"}
+              </p>
+              <p className="mt-0.5 text-xs text-faded">
+                {analyticsInsights.totalSessions}{" "}
+                {analyticsInsights.totalSessions === 1 ? "session" : "sessions"}
+              </p>
+            </div>
+            <div className="card p-4">
+              <p className="text-[11px] font-bold tracking-wider text-faded uppercase">
+                Avg confidence
+              </p>
+              <p className="mt-1 font-display text-2xl font-black text-mustard">
+                {analyticsInsights.totalSessions > 0
+                  ? `${analyticsInsights.avgConfidence.toFixed(1)}/5`
+                  : "—"}
+              </p>
+              <p className="mt-0.5 text-xs text-faded">
+                {chartScope === "week" ? "Last 7 days" : "All time"}
+              </p>
+            </div>
+            <div className="card p-4">
+              <p className="text-[11px] font-bold tracking-wider text-faded uppercase">
+                Strongest subject
+              </p>
+              <p className="mt-1 truncate font-display text-xl font-black text-ink">
+                {analyticsInsights.strongest ? analyticsInsights.strongest.subject : "—"}
+              </p>
+              <p className="mt-0.5 text-xs text-faded">
+                {analyticsInsights.strongest
+                  ? `${analyticsInsights.strongest.averageConfidence.toFixed(1)}/5 avg`
+                  : "Log sessions to see"}
+              </p>
+            </div>
+            <div className="card p-4">
+              <p className="text-[11px] font-bold tracking-wider text-faded uppercase">
+                Peak day (7d)
+              </p>
+              <p className="mt-1 font-display text-xl font-black text-ink">
+                {analyticsInsights.peakDay
+                  ? `${analyticsInsights.peakDay.isToday ? "Today" : weekdayLabel(analyticsInsights.peakDay.date)} · ${formatMinutes(analyticsInsights.peakDay.minutes)}`
+                  : "—"}
+              </p>
+              <p className="mt-0.5 text-xs text-faded">{activeDays}/7 active days</p>
+            </div>
           </div>
 
           <div className="grid gap-4 lg:grid-cols-12">
@@ -1143,6 +1185,44 @@ export default function App() {
               </p>
             </div>
           </div>
+
+          {/* Confidence Distribution */}
+          {analyticsInsights.totalSessions > 0 && (
+            <div className="card mt-4 p-5 sm:p-6">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="font-display text-lg font-bold text-ink">
+                  Confidence distribution
+                </h3>
+                <p className="text-xs font-semibold text-faded">
+                  {chartScope === "week" ? "Last 7 days" : "All time"} ·{" "}
+                  {analyticsInsights.totalSessions} total
+                </p>
+              </div>
+              <div className="mt-4 grid grid-cols-5 gap-2 sm:gap-3">
+                {analyticsInsights.confidenceCounts.map((c) => {
+                  const pct = Math.round((c.count / analyticsInsights.totalSessions) * 100);
+                  const barColor =
+                    c.level <= 2 ? "#e85d3f" : c.level === 3 ? "#f2b63f" : "#0e8a6d";
+                  return (
+                    <div
+                      key={c.level}
+                      className="rounded-xl border border-line bg-transparent p-2.5 text-center"
+                    >
+                      <p className="font-display text-lg font-black text-ink">{c.count}</p>
+                      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-cream">
+                        <div
+                          className="h-full rounded-full"
+                          style={{ width: `${Math.max(pct, c.count > 0 ? 15 : 0)}%`, background: barColor }}
+                        />
+                      </div>
+                      <p className="mt-1.5 text-[11px] font-bold text-ink">{c.level}/5</p>
+                      <p className="truncate text-[10px] text-faded">{c.label}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {subjectTopicCards.length > 0 && (
             <div className="mt-6">
@@ -1495,6 +1575,19 @@ export default function App() {
         </section>
         )}
 
+        {activeTab === "study" && (
+          <StudyZoneView
+            subjects={knownSubjects}
+            onExit={() => switchTab("dashboard")}
+            onOpenLiveAi={() => setLiveOpen(true)}
+            onFinishFocus={(subject, minutes) => {
+              prefillForm(subject, minutes);
+              switchTab("dashboard");
+            }}
+            onToast={showToast}
+          />
+        )}
+
         {/* --------------------------------------------------------- Footer */}
         </div>
         <footer className="mt-14 border-t-2 border-dashed border-line pt-7 pb-10">
@@ -1732,9 +1825,24 @@ export default function App() {
         </div>
       )}
 
+      <LiveAssistantModal
+        open={liveOpen}
+        onClose={() => setLiveOpen(false)}
+        today={today}
+        subjects={knownSubjects}
+        studentName={studentName}
+        weekMinutes={weekMinutes}
+        goalMinutes={goalMinutes}
+        streak={streak}
+        weakest={weakest}
+        neglected={neglected}
+        exams={exams}
+        onSaveLog={addVoiceEntry}
+      />
+
       {/* Mobile navigation */}
       <nav
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-[#08090c]/45 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
         aria-label="Sections"
       >
         <div className="mx-auto grid max-w-md grid-cols-4">

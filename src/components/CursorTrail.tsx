@@ -18,7 +18,6 @@ export function CursorTrail() {
 
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    if (window.matchMedia("(pointer: coarse)").matches) return;
 
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -45,18 +44,18 @@ export function CursorTrail() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
-    function onPointerMove(e: PointerEvent) {
-      pointer.x = e.clientX;
-      pointer.y = e.clientY;
+    function spawnAt(cx: number, cy: number) {
+      pointer.x = cx;
+      pointer.y = cy;
       pointer.active = true;
 
-      const dist = Math.hypot(e.clientX - lastSpawnX, e.clientY - lastSpawnY);
+      const dist = Math.hypot(cx - lastSpawnX, cy - lastSpawnY);
       if (dist >= 9) {
-        lastSpawnX = e.clientX;
-        lastSpawnY = e.clientY;
+        lastSpawnX = cx;
+        lastSpawnY = cy;
         particles.push({
-          x: e.clientX + (Math.random() - 0.5) * 6,
-          y: e.clientY + (Math.random() - 0.5) * 6,
+          x: cx + (Math.random() - 0.5) * 6,
+          y: cy + (Math.random() - 0.5) * 6,
           vx: (Math.random() - 0.5) * 0.65,
           vy: (Math.random() - 0.5) * 0.65 - 0.15,
           size: Math.random() * 1.8 + 2.0,
@@ -67,6 +66,16 @@ export function CursorTrail() {
         if (particles.length > 55) {
           particles.splice(0, particles.length - 55);
         }
+      }
+    }
+
+    function onPointerMove(e: PointerEvent) {
+      spawnAt(e.clientX, e.clientY);
+    }
+
+    function onTouchMove(e: TouchEvent) {
+      if (e.touches.length > 0) {
+        spawnAt(e.touches[0].clientX, e.touches[0].clientY);
       }
     }
 
@@ -142,13 +151,21 @@ export function CursorTrail() {
     rafId = window.requestAnimationFrame(render);
     window.addEventListener("resize", resize);
     window.addEventListener("pointermove", onPointerMove, { passive: true });
+    window.addEventListener("pointerdown", onPointerMove, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: true });
+    window.addEventListener("touchstart", onTouchMove, { passive: true });
     document.addEventListener("pointerleave", onPointerLeave);
+    window.addEventListener("touchend", onPointerLeave, { passive: true });
 
     return () => {
       window.cancelAnimationFrame(rafId);
       window.removeEventListener("resize", resize);
       window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerdown", onPointerMove);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("touchstart", onTouchMove);
       document.removeEventListener("pointerleave", onPointerLeave);
+      window.removeEventListener("touchend", onPointerLeave);
     };
   }, []);
 
