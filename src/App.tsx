@@ -224,6 +224,8 @@ export default function App() {
   const [today] = useState(todayISO);
   const [entries, setEntries] = useState<StudyEntry[]>(loadEntries);
   const [goalHours, setGoalHours] = useState<number>(loadGoal);
+  const [editingGoal, setEditingGoal] = useState(false);
+  const [goalDraft, setGoalDraft] = useState<string>(() => String(loadGoal()));
   const [exams, setExams] = useState<Exam[]>(loadExams);
 
   const emptyForm: FormState = {
@@ -232,6 +234,7 @@ export default function App() {
     customSubject: "",
     topic: "",
     minutes: "",
+    confidence: 3,
   };
   const [form, setForm] = useState<FormState>(emptyForm);
   const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({});
@@ -446,6 +449,7 @@ export default function App() {
       customSubject: knownSubjects.includes(subject) ? "" : subject,
       topic,
       minutes: minutes ? String(minutes) : "",
+      confidence: 3,
     });
     scrollToForm();
   }
@@ -459,6 +463,7 @@ export default function App() {
       customSubject: knownSubjects.includes(entry.subject) ? "" : entry.subject,
       topic: entry.topic,
       minutes: String(entry.minutes),
+      confidence: entry.confidence,
     });
     scrollToForm();
   }
@@ -477,7 +482,10 @@ export default function App() {
     confidence: number;
     date: string;
   }) {
-    const score = computeSessionConfidence(log.minutes, log.date, today);
+    const score =
+      Number.isInteger(log.confidence) && log.confidence >= 1 && log.confidence <= 5
+        ? log.confidence
+        : computeSessionConfidence(log.minutes, log.date, today);
     setEntries((current) => [
       {
         id: uid(),
@@ -526,6 +534,10 @@ export default function App() {
       else if (minutes > 1440) next.minutes = "A day only has 1,440 minutes. Check that number.";
     }
 
+    if (!Number.isInteger(form.confidence) || form.confidence < 1 || form.confidence > 5) {
+      next.confidence = "Pick a confidence rating from 1 to 5.";
+    }
+
     return { errors: next, subject };
   }
 
@@ -540,7 +552,7 @@ export default function App() {
 
     const minutes = Number(form.minutes);
     const topic = form.topic.trim().replace(/\s+/g, " ");
-    const confidence = computeSessionConfidence(minutes, form.date, today);
+    const confidence = form.confidence;
 
     if (editingId) {
       setEntries((current) =>
@@ -575,7 +587,6 @@ export default function App() {
 
   const daysSinceGoalSet = goalSetAt ? Math.max(0, diffDaysISO(goalSetAt, today)) : null;
   const goalLocked = daysSinceGoalSet !== null && daysSinceGoalSet < 7;
-  const daysUntilGoalUnlock = daysSinceGoalSet !== null ? Math.max(0, 7 - daysSinceGoalSet) : 0;
 
   /* ------------------------------ Data tools ------------------------------ */
 
@@ -668,9 +679,6 @@ export default function App() {
             <span className="leading-none">
               <span className="block font-display text-xl font-black tracking-tight">
                 Revision Radar
-              </span>
-              <span className="mt-0.5 hidden text-[10px] font-bold tracking-[0.16em] text-faded uppercase md:block">
-                Smart study planner
               </span>
             </span>
           </a>
@@ -825,9 +833,23 @@ export default function App() {
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-1.5 text-xs font-bold text-mustard">
-                    <Target className="h-4 w-4" /> Weekly Goal
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="flex items-center gap-1.5 text-xs font-bold text-mustard">
+                      <Target className="h-4 w-4" /> Weekly Goal
+                    </p>
+                    {!editingGoal && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGoalDraft(String(goalHours));
+                          setEditingGoal(true);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-0.5 text-[11px] font-bold text-faded transition hover:border-mustard/50 hover:text-ink"
+                      >
+                        <Pencil className="h-3 w-3" /> Edit goal
+                      </button>
+                    )}
+                  </div>
                   <p className="mt-1 font-display text-2xl font-black text-ink tabular-nums sm:text-3xl">
                     {formatMinutes(weekMinutes)}
                     <span className="ml-1.5 text-base font-bold text-faded">
@@ -836,14 +858,76 @@ export default function App() {
                   </p>
                   <p className="mt-1 text-xs text-faded">
                     {remainingMinutes > 0
-                      ? `${formatMinutes(remainingMinutes)} remaining`
-                      : "Weekly goal reached"}
+                      ? `${formatMinutes(remainingMinutes)} remaining · ${formatDate(weekStart)} – ${formatDate(today)}`
+                      : `Weekly goal reached · ${formatDate(weekStart)} – ${formatDate(today)}`}
                   </p>
-                  <p className="mt-2 text-[11px] text-faded/80">
-                    {goalLocked
-                      ? `Locked · updates in ${daysUntilGoalUnlock} ${daysUntilGoalUnlock === 1 ? "day" : "days"}`
-                      : "Ready to update on front screen"}
-                  </p>
+
+                  {editingGoal && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const parsed = Number(goalDraft);
+                        if (!Number.isFinite(parsed) || parsed < 1 || parsed > 70) {
+                          showToast("Weekly goal must be between 1 and 70 hours.");
+                          return;
+                        }
+                        const next = Math.round(parsed);
+                        setGoalHours(next);
+                        setGoalSetAt(today);
+                        setEditingGoal(false);
+                        showToast(`Weekly goal updated to ${next}h per week.`);
+                      }}
+                      className="mt-2.5 flex flex-wrap items-center gap-1.5"
+                    >
+                      <input
+                        type="number"
+                        min={1}
+                        max={70}
+                        step={1}
+                        value={goalDraft}
+                        onChange={(e) => setGoalDraft(e.target.value)}
+                        aria-label="Weekly goal in hours"
+                        className="h-8 w-20 rounded-lg border border-line bg-cream px-2 text-xs font-bold text-ink focus:border-mustard focus:outline-none"
+                      />
+                      <span className="text-xs text-faded">hrs/wk</span>
+                      <button
+                        type="submit"
+                        className="h-8 rounded-lg bg-mustard px-2.5 text-xs font-bold text-[#08090c] hover:brightness-105"
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingGoal(false)}
+                        className="h-8 rounded-lg border border-line px-2 text-xs font-bold text-faded hover:text-ink"
+                      >
+                        Cancel
+                      </button>
+                    </form>
+                  )}
+
+                  {!editingGoal && (
+                    <div className="mt-2.5 flex flex-wrap gap-1" aria-label="Quick weekly goal presets">
+                      {[5, 10, 15, 20].map((h) => (
+                        <button
+                          key={h}
+                          type="button"
+                          onClick={() => {
+                            setGoalHours(h);
+                            setGoalSetAt(today);
+                            showToast(`Weekly goal set to ${h}h per week.`);
+                          }}
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition ${
+                            goalHours === h
+                              ? "border-mustard bg-mustard/15 text-mustard"
+                              : "border-line text-faded hover:text-ink"
+                          }`}
+                        >
+                          {h}h
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -869,6 +953,169 @@ export default function App() {
                   sub={streak > 0 ? "Consecutive days" : "Log today to start"}
                 />
               </div>
+            </div>
+          </div>
+
+          {/* Smart Alerts Strip (always visible on Dashboard per IAIB 2026 F6) */}
+          <div className="mt-5 grid gap-3 md:grid-cols-2" aria-label="Smart alerts summary">
+            <div className="card flex items-start justify-between gap-3 p-4">
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-coral">
+                  <TriangleAlert className="h-3.5 w-3.5" /> Revision alert
+                </p>
+                <p className="mt-1 text-sm font-bold text-ink">
+                  {neglected.length > 0
+                    ? `You haven't studied ${neglected[0].subject} for ${neglected[0].daysSince} ${neglected[0].daysSince === 1 ? "day" : "days"}. Time to revise it!`
+                    : "All subjects studied within the last 3 days."}
+                </p>
+                {neglected.length > 1 && (
+                  <p className="mt-0.5 text-xs text-faded">
+                    Also due: {neglected.slice(1).map((n) => `${n.subject} (${n.daysSince}d)`).join(", ")}
+                  </p>
+                )}
+              </div>
+              {neglected.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => prefillForm(neglected[0].subject, 25, neglected[0].lastTopic)}
+                  className="shrink-0 rounded-lg border border-coral/40 bg-coral/15 px-3 py-1.5 text-xs font-bold text-coral transition hover:bg-coral hover:text-white"
+                >
+                  Revise
+                </button>
+              )}
+            </div>
+
+            <div className="card flex items-start justify-between gap-3 p-4">
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-mustard">
+                  <Target className="h-3.5 w-3.5" /> Target alert
+                </p>
+                <p className="mt-1 text-sm font-bold text-ink">
+                  {remainingMinutes > 0
+                    ? `You're ${formatMinutesLong(remainingMinutes)} short of this week's target.`
+                    : "Weekly target hit — every extra minute builds momentum."}
+                </p>
+                {remainingMinutes > 0 && (
+                  <p className="mt-0.5 text-xs text-faded">
+                    About {formatMinutes(dailyNeeded)}/day over 7 days closes the gap.
+                  </p>
+                )}
+              </div>
+              {remainingMinutes > 0 && (
+                <button
+                  type="button"
+                  onClick={scrollToForm}
+                  className="shrink-0 rounded-lg border border-mustard/40 bg-mustard/15 px-3 py-1.5 text-xs font-bold text-mustard transition hover:bg-mustard hover:text-[#08090c]"
+                >
+                  Log
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Dashboard Subject Chart + Weakest Subject (IAIB 2026 Section 3) */}
+          <div className="mt-4 grid gap-4 lg:grid-cols-12">
+            <div className="card p-5 lg:col-span-8">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="flex items-center gap-2 font-display text-lg font-bold text-ink">
+                    <BarChart3 className="h-4.5 w-4.5 text-teal-deep" />
+                    Study time per subject
+                  </h3>
+                  <p className="text-xs text-faded">
+                    Last 7 days ({formatDate(weekStart)} – {formatDate(today)}) · {formatMinutes(weekMinutes)} total
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => switchTab("analytics")}
+                  className="text-xs font-bold text-mustard hover:underline"
+                >
+                  Full analytics →
+                </button>
+              </div>
+
+              {weekStats.length === 0 ? (
+                <p className="mt-4 rounded-xl border border-dashed border-line px-4 py-6 text-center text-sm text-faded">
+                  No sessions logged in the last 7 days yet. Log one to draw this chart.
+                </p>
+              ) : (
+                <ul className="mt-4 space-y-3">
+                  {weekStats.map((stat) => {
+                    const colour = colourForSubject(stat.subject);
+                    const maxWeek = Math.max(...weekStats.map((s) => s.minutes), 1);
+                    const share = weekMinutes ? Math.round((stat.minutes / weekMinutes) * 100) : 0;
+                    return (
+                      <li key={stat.subject}>
+                        <div className="flex items-center gap-2 text-xs">
+                          <SubjectDumpling subject={stat.subject} size={22} />
+                          <span className="font-bold text-ink">{stat.subject}</span>
+                          {weakest?.subject === stat.subject && (
+                            <span className="rounded-full bg-[#e85d3f]/15 px-2 py-0.5 text-[10px] font-bold text-[#fca5a5]">
+                              weakest
+                            </span>
+                          )}
+                          <span className="ml-auto font-mono font-bold text-ink tabular-nums">
+                            {formatMinutes(stat.minutes)}{" "}
+                            <span className="text-faded">{share}%</span>
+                          </span>
+                        </div>
+                        <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-cream">
+                          <div
+                            className="bar-grow h-full rounded-full"
+                            style={{
+                              width: `${Math.max(4, (stat.minutes / maxWeek) * 100)}%`,
+                              background: colour.solid,
+                            }}
+                          />
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+
+            <div className="card flex flex-col justify-between p-5 lg:col-span-4">
+              <div>
+                <p className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-coral">
+                  <LifeBuoy className="h-3.5 w-3.5" /> Weakest subject
+                </p>
+                {weakest ? (
+                  <div className="mt-3">
+                    <div className="flex items-center gap-3">
+                      <SubjectDumpling subject={weakest.subject} size={40} />
+                      <div>
+                        <p className="font-display text-2xl font-black text-ink">
+                          {weakest.subject}
+                        </p>
+                        <p className="text-xs font-semibold text-coral">
+                          Lowest confidence: {weakest.lowestConfidence}/5
+                        </p>
+                      </div>
+                    </div>
+                    <p className="mt-3 text-xs leading-relaxed text-faded">
+                      Average confidence {weakest.averageConfidence.toFixed(1)}/5 across{" "}
+                      {weakest.sessions} {weakest.sessions === 1 ? "session" : "sessions"}.
+                      {weakest.lastTopic ? ` Last topic: ${weakest.lastTopic}.` : ""}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="mt-3 text-sm text-faded">
+                    Log a session with a confidence rating to identify your weakest subject.
+                  </p>
+                )}
+              </div>
+
+              {weakest && (
+                <button
+                  type="button"
+                  onClick={() => prefillForm(weakest.subject, 25, weakest.lastTopic)}
+                  className="mt-4 inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-coral/40 bg-coral/15 text-xs font-bold text-coral transition hover:bg-coral hover:text-white"
+                >
+                  Revise {weakest.subject} <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
           </div>
         </section>

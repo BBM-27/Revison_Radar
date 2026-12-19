@@ -179,7 +179,13 @@ export function LiveAssistantModal({
     }
   }
 
-  const { status: vadStatus, level: micLevel, error: micError } = useHandsFreeVoice({
+  const {
+    status: vadStatus,
+    level: micLevel,
+    error: micError,
+    permissionState,
+    requestMicPermission,
+  } = useHandsFreeVoice({
     active: open && !micPaused,
     paused: sending || speaking,
     onUtterance: async (audioBase64, mimeType) => {
@@ -201,17 +207,21 @@ export function LiveAssistantModal({
 
   const statusLabel = micPaused
     ? "Paused"
-    : speaking
-      ? "Speaking"
-      : sending
-        ? "Thinking"
-        : vadStatus === "calibrating"
-          ? "Calibrating…"
-          : vadStatus === "hearing"
-            ? "Hearing you"
-            : vadStatus === "listening"
-              ? "Live · Listening"
-              : "Live";
+    : permissionState === "denied"
+      ? "Mic blocked"
+      : permissionState === "insecure"
+        ? "Type mode"
+        : speaking
+          ? "Speaking"
+          : sending
+            ? "Thinking"
+            : vadStatus === "calibrating"
+              ? "Calibrating…"
+              : vadStatus === "hearing"
+                ? "Hearing you"
+                : vadStatus === "listening"
+                  ? "Live · Listening"
+                  : "Live";
 
   function handleTextSubmit(e: FormEvent) {
     e.preventDefault();
@@ -303,76 +313,129 @@ export function LiveAssistantModal({
         </div>
       )}
 
-      {/* Compact Floating Live Control Pill */}
+      {/* Compact Floating Live Control Dock with Always-Visible Prompt Box */}
       <div
         role="region"
         aria-label="Live voice controls"
-        className="pop fixed bottom-20 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/20 bg-[#0c0f14]/55 px-3 py-2 text-ink shadow-2xl backdrop-blur-md md:bottom-6"
+        className="pop fixed inset-x-3 bottom-20 z-[60] mx-auto flex max-w-xl flex-col gap-2 rounded-2xl border border-white/20 bg-[#0c0f14]/75 p-2.5 text-ink shadow-2xl backdrop-blur-md md:bottom-6"
       >
-        <span
-          className={`h-2.5 w-2.5 rounded-full ${
-            vadStatus === "hearing"
-              ? "bg-coral"
-              : speaking
-                ? "bg-mustard"
-                : micPaused
-                  ? "bg-faded"
-                  : "bg-teal-deep"
-          }`}
-        />
-        <span className="px-1 font-mono text-xs font-semibold whitespace-nowrap">{statusLabel}</span>
-
-        <button
-          type="button"
-          onClick={() => setShowTranscript((s) => !s)}
-          aria-pressed={showTranscript}
-          className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition ${
-            showTranscript
-              ? "border-mustard bg-mustard text-[#08090c]"
-              : "border-line text-ink hover:border-mustard/50"
-          }`}
-        >
-          <FileText className="h-3.5 w-3.5" />
-          Transcribe
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setMicPaused((p) => !p)}
-          aria-label={micPaused ? "Resume mic" : "Pause mic"}
-          className={`grid h-9 w-9 place-items-center rounded-full border transition ${
-            micPaused ? "border-coral/50 text-coral" : "border-line text-mustard"
-          }`}
-        >
-          {micPaused ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            if (!muted) stopSpeaking();
-            setMuted((m) => !m);
-          }}
-          aria-label={muted ? "Unmute voice" : "Mute voice"}
-          className="grid h-9 w-9 place-items-center rounded-full border border-line text-ink"
-        >
-          {muted ? <VolumeX className="h-4 w-4 text-faded" /> : <Volume2 className="h-4 w-4 text-mustard" />}
-        </button>
-
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="End live session"
-          className="grid h-9 w-9 place-items-center rounded-full border border-line text-faded hover:border-coral/50 hover:text-coral"
-        >
-          <X className="h-4 w-4" />
-        </button>
-
-        {micError && (
-          <span className="sr-only" role="alert">
-            {micError}
-          </span>
+        {/* Visible Mic Permission / Error Banner */}
+        {(micError || permissionState === "prompt" || permissionState === "denied" || permissionState === "insecure") && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e85d3f]/40 bg-[#e85d3f]/15 px-3 py-1.5 text-xs text-ink"
+          >
+            <span className="min-w-0 flex-1 text-[#ffd4cb]">
+              {micError ||
+                (permissionState === "prompt"
+                  ? "Microphone permission is needed for voice input."
+                  : "Microphone is not enabled.")}
+            </span>
+            {permissionState !== "insecure" && permissionState !== "unsupported" && (
+              <button
+                type="button"
+                onClick={() => void requestMicPermission()}
+                className="shrink-0 rounded-lg bg-mustard px-2.5 py-1 text-[11px] font-bold text-[#08090c] hover:brightness-105"
+              >
+                {permissionState === "denied" ? "Retry mic" : "Allow mic"}
+              </button>
+            )}
+          </div>
         )}
+
+        {/* Status + Controls Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span
+              className={`h-2.5 w-2.5 rounded-full ${
+                vadStatus === "hearing"
+                  ? "bg-coral"
+                  : speaking
+                    ? "bg-mustard"
+                    : micPaused || permissionState === "denied" || permissionState === "insecure"
+                      ? "bg-faded"
+                      : "bg-teal-deep"
+              }`}
+            />
+            <span className="font-mono text-xs font-semibold whitespace-nowrap">{statusLabel}</span>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowTranscript((s) => !s)}
+              aria-pressed={showTranscript}
+              className={`inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-bold transition ${
+                showTranscript
+                  ? "border-mustard bg-mustard text-[#08090c]"
+                  : "border-line text-ink hover:border-mustard/50"
+              }`}
+            >
+              <FileText className="h-3.5 w-3.5" />
+              Transcribe
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (permissionState === "prompt" || permissionState === "denied") {
+                  void requestMicPermission();
+                } else {
+                  setMicPaused((p) => !p);
+                }
+              }}
+              aria-label={micPaused ? "Resume mic" : "Pause mic"}
+              className={`grid h-8 w-8 place-items-center rounded-full border transition ${
+                micPaused || permissionState === "denied" || permissionState === "insecure"
+                  ? "border-coral/50 text-coral"
+                  : "border-line text-mustard"
+              }`}
+            >
+              {micPaused ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!muted) stopSpeaking();
+                setMuted((m) => !m);
+              }}
+              aria-label={muted ? "Unmute voice" : "Mute voice"}
+              className="grid h-8 w-8 place-items-center rounded-full border border-line text-ink"
+            >
+              {muted ? <VolumeX className="h-3.5 w-3.5 text-faded" /> : <Volume2 className="h-3.5 w-3.5 text-mustard" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="End live session"
+              className="grid h-8 w-8 place-items-center rounded-full border border-line text-faded hover:border-coral/50 hover:text-coral"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Always-Visible Prompt Box */}
+        <form onSubmit={handleTextSubmit} className="flex items-center gap-2">
+          <input
+            type="text"
+            value={textInput}
+            onChange={(e) => setTextInput(e.target.value)}
+            placeholder="Ask a doubt or log a session (e.g. Maths 30m matrices)…"
+            aria-label="Prompt box for AI assistant"
+            className="min-h-9 min-w-0 flex-1 rounded-xl border border-line bg-white/[0.05] px-3 text-xs text-ink placeholder:text-faded/70 focus:border-mustard focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={sending || !textInput.trim()}
+            aria-label="Send prompt"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-mustard text-[#08090c] transition hover:brightness-105 disabled:opacity-45"
+          >
+            <Send className="h-3.5 w-3.5" />
+          </button>
+        </form>
       </div>
     </>
   );

@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+export type MicPermissionState =
+  | "unknown"
+  | "prompt"
+  | "granted"
+  | "denied"
+  | "insecure"
+  | "unsupported";
 
 interface UseHandsFreeVoiceOptions {
   active: boolean;
@@ -10,12 +18,47 @@ export function useHandsFreeVoice({ active, paused, onUtterance }: UseHandsFreeV
   const [status, setStatus] = useState<"off" | "calibrating" | "listening" | "hearing" | "error">("off");
   const [level, setLevel] = useState(0);
   const [error, setError] = useState("");
+  const [permissionState, setPermissionState] = useState<MicPermissionState>("unknown");
+  const [retryToken, setRetryToken] = useState(0);
 
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
 
   const onUtteranceRef = useRef(onUtterance);
   onUtteranceRef.current = onUtterance;
+
+  const requestMicPermission = useCallback(async () => {
+    setError("");
+    if (!window.isSecureContext) {
+      setPermissionState("insecure");
+      setStatus("error");
+      setError("Mobile browsers block mic on plain HTTP. Use HTTPS or localhost, or type below.");
+      return false;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setPermissionState("unsupported");
+      setStatus("error");
+      setError("This browser does not support microphone capture. Use the prompt box below.");
+      return false;
+    }
+    try {
+      const tempStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      tempStream.getTracks().forEach((t) => t.stop());
+      setPermissionState("granted");
+      setRetryToken((n) => n + 1);
+      return true;
+    } catch (err) {
+      const name = err instanceof Error ? err.name : "";
+      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+        setPermissionState("denied");
+        setError("Microphone blocked. Allow mic permission in browser settings, then tap Retry.");
+      } else {
+        setError("Could not access microphone. Check your device mic settings.");
+      }
+      setStatus("error");
+      return false;
+    }
+  }, []);
 
   useEffect(() => {
     if (!active) {
@@ -24,10 +67,34 @@ export function useHandsFreeVoice({ active, paused, onUtterance }: UseHandsFreeV
       return;
     }
 
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    if (!window.isSecureContext) {
+      setPermissionState("insecure");
       setStatus("error");
-      setError("Hands-free voice requires http://localhost:5173/ or HTTPS.");
+      setError("Mobile browsers block mic on plain HTTP. Use HTTPS or localhost, or type below.");
       return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setPermissionState("unsupported");
+      setStatus("error");
+      setError("Microphone capture unavailable in this browser. Use the prompt box below.");
+      return;
+    }
+
+    // Check existing permission state if supported
+    if (navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: "microphone" as PermissionName })
+        .then((perm) => {
+          setPermissionState(perm.state as MicPermissionState);
+          perm.onchange = () => {
+            setPermissionState(perm.state as MicPermissionState);
+            if (perm.state === "granted") setRetryToken((n) => n + 1);
+          };
+        })
+        .catch(() => {
+          /* ignore browsers that don't support microphone permission query */
+        });
     }
 
     let cancelled = false;
@@ -40,7 +107,7 @@ export function useHandsFreeVoice({ active, paused, onUtterance }: UseHandsFreeV
     let speechStartAt = 0;
     let lastVoiceAt = 0;
     let peakSpeechLevel = 0;
-    let noiseFloor = 18;
+    let noiseFloor = 12;
     const calibrationSamples: number[] = [];
     const startedAt = performance.now();
 
@@ -67,10 +134,17 @@ export function useHandsFreeVoice({ active, paused, onUtterance }: UseHandsFreeV
           return;
         }
 
+        setPermissionState("granted");
+        setError("");
+
         const AudioCtx =
           window.AudioContext ||
           (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         audioCtx = new AudioCtx();
+        if (audioCtx.state === "suspended") {
+          await audioCtx.resume().catch(() => {});
+        }
+
         const source = audioCtx.createMediaStreamSource(stream);
         const analyser = audioCtx.createAnalyser();
         analyser.fftSize = 256;
@@ -78,19 +152,25 @@ export function useHandsFreeVoice({ active, paused, onUtterance }: UseHandsFreeV
         source.connect(analyser);
 
         const freqData = new Uint8Array(analyser.frequencyBinCount);
-        const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-          ? "audio/webm;codecs=opus"
-          : MediaRecorder.isTypeSupported("audio/webm")
-            ? "audio/webm"
-            : MediaRecorder.isTypeSupported("audio/mp4")
-              ? "audio/mp4"
-              : "";
+        const preferredMime =
+          typeof MediaRecorder !== "undefined"
+            ? MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+              ? "audio/webm;codecs=opus"
+              : MediaRecorder.isTypeSupported("audio/webm")
+                ? "audio/webm"
+                : MediaRecorder.isTypeSupported("audio/mp4")
+                  ? "audio/mp4"
+                  : ""
+            : "";
 
         setStatus("calibrating");
-        setError("");
 
         const tick = (now: number) => {
           if (cancelled || !stream) return;
+
+          if (audioCtx && audioCtx.state === "suspended") {
+            void audioCtx.resume().catch(() => {});
+          }
 
           if (pausedRef.current) {
             if (speaking) {
@@ -105,18 +185,18 @@ export function useHandsFreeVoice({ active, paused, onUtterance }: UseHandsFreeV
           analyser.getByteFrequencyData(freqData);
           // Focus on human speech band (~300Hz - 3400Hz)
           let speechSum = 0;
-          const startBin = 3;
-          const endBin = Math.min(freqData.length - 1, 36);
+          const startBin = 2;
+          const endBin = Math.min(freqData.length - 1, 40);
           for (let i = startBin; i <= endBin; i += 1) {
             speechSum += freqData[i];
           }
           const speechAvg = speechSum / (endBin - startBin + 1);
 
-          // Calibrate ambient room noise during first 600ms
-          if (now - startedAt < 600) {
+          // Calibrate ambient room noise during first 450ms
+          if (now - startedAt < 450) {
             calibrationSamples.push(speechAvg);
             noiseFloor = Math.max(
-              14,
+              10,
               calibrationSamples.reduce((a, b) => a + b, 0) / calibrationSamples.length,
             );
             setStatus("calibrating");
@@ -126,14 +206,14 @@ export function useHandsFreeVoice({ active, paused, onUtterance }: UseHandsFreeV
           }
 
           // Slowly adapt noise floor when idle
-          if (!speaking && speechAvg < noiseFloor + 12) {
+          if (!speaking && speechAvg < noiseFloor + 10) {
             noiseFloor = noiseFloor * 0.96 + speechAvg * 0.04;
           }
 
-          // Require clear voice energy above ambient noise floor
-          const triggerThreshold = Math.max(noiseFloor * 1.65, noiseFloor + 24);
+          // More responsive threshold for both desktop & phone mics
+          const triggerThreshold = Math.max(noiseFloor * 1.4, noiseFloor + 14);
           const isVoice = speechAvg > triggerThreshold;
-          const normLevel = Math.min(1, Math.max(0, (speechAvg - noiseFloor) / 65));
+          const normLevel = Math.min(1, Math.max(0, (speechAvg - noiseFloor) / 55));
           setLevel(normLevel);
 
           if (isVoice) {
@@ -144,16 +224,17 @@ export function useHandsFreeVoice({ active, paused, onUtterance }: UseHandsFreeV
               peakSpeechLevel = normLevel;
               setStatus("hearing");
               chunks = [];
-              recorder = mimeType
-                ? new MediaRecorder(stream, { mimeType })
+              recorder = preferredMime
+                ? new MediaRecorder(stream, { mimeType: preferredMime })
                 : new MediaRecorder(stream);
               recorder.ondataavailable = (e) => {
                 if (e.data && e.data.size > 0) chunks.push(e.data);
               };
               recorder.onstop = async () => {
-                const blob = new Blob(chunks, { type: recorder?.mimeType || "audio/webm" });
+                const finalType = recorder?.mimeType || preferredMime || "audio/webm";
+                const blob = new Blob(chunks, { type: finalType });
                 chunks = [];
-                if (blob.size < 2200 || cancelled) return;
+                if (blob.size < 800 || cancelled) return;
 
                 const base64 = await new Promise<string>((resolve, reject) => {
                   const reader = new FileReader();
@@ -164,24 +245,23 @@ export function useHandsFreeVoice({ active, paused, onUtterance }: UseHandsFreeV
                   reader.onerror = () => reject(new Error("Read failed"));
                   reader.readAsDataURL(blob);
                 });
-                await onUtteranceRef.current(base64, blob.type || "audio/webm");
+                await onUtteranceRef.current(base64, finalType);
               };
               recorder.start();
             } else {
               peakSpeechLevel = Math.max(peakSpeechLevel, normLevel);
-              if (now - speechStartAt > 12000) {
+              if (now - speechStartAt > 14000) {
                 speaking = false;
                 setStatus("listening");
                 stopRecorder(false);
               }
             }
           } else if (speaking) {
-            if (now - lastVoiceAt > 650) {
+            if (now - lastVoiceAt > 550) {
               speaking = false;
               setStatus("listening");
               const duration = now - speechStartAt;
-              // Discard short noises or weak ambient spikes
-              const isNoise = duration < 700 || peakSpeechLevel < 0.22;
+              const isNoise = duration < 380 || peakSpeechLevel < 0.12;
               stopRecorder(isNoise);
             }
           } else {
@@ -196,11 +276,12 @@ export function useHandsFreeVoice({ active, paused, onUtterance }: UseHandsFreeV
         if (cancelled) return;
         setStatus("error");
         const name = err instanceof Error ? err.name : "";
-        setError(
-          name === "NotAllowedError"
-            ? "Mic permission blocked. Allow mic access at http://localhost:5173/."
-            : "Could not open microphone.",
-        );
+        if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+          setPermissionState("denied");
+          setError("Microphone permission denied. Tap Allow Mic or enable it in browser settings.");
+        } else {
+          setError("Could not open microphone. You can still type in the prompt box below.");
+        }
       }
     }
 
@@ -213,7 +294,7 @@ export function useHandsFreeVoice({ active, paused, onUtterance }: UseHandsFreeV
       if (stream) stream.getTracks().forEach((t) => t.stop());
       if (audioCtx) void audioCtx.close().catch(() => {});
     };
-  }, [active]);
+  }, [active, retryToken]);
 
-  return { status, level, error };
+  return { status, level, error, permissionState, requestMicPermission };
 }

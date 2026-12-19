@@ -1,5 +1,6 @@
 import type { FormEvent } from "react";
 import { Check, Pencil, X } from "lucide-react";
+import { CONFIDENCE_LABELS } from "../lib/study";
 
 export interface LogFormState {
   date: string;
@@ -7,6 +8,7 @@ export interface LogFormState {
   customSubject: string;
   topic: string;
   minutes: string;
+  confidence: number;
 }
 
 interface LogFormProps {
@@ -181,12 +183,65 @@ export function LogForm({
         )}
       </div>
 
+      <div className="mt-4">
+        <span className="text-sm font-bold">
+          How confident do you feel now? <span className="text-coral">*</span>
+        </span>
+        <div
+          className="mt-1.5 grid grid-cols-5 gap-1.5 sm:gap-2"
+          role="radiogroup"
+          aria-label="Confidence rating from 1 to 5"
+        >
+          {[1, 2, 3, 4, 5].map((value) => {
+            const active = form.confidence === value;
+            const activeStyle =
+              value <= 2
+                ? "border-coral bg-coral text-white"
+                : value === 3
+                  ? "border-mustard bg-mustard text-[#08090c]"
+                  : "border-teal-deep bg-teal-deep text-white";
+            return (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => onUpdate({ confidence: value })}
+                className={`flex min-h-14 flex-col items-center justify-center rounded-xl border px-1 py-2 text-center transition ${
+                  active
+                    ? activeStyle
+                    : "border-line bg-transparent text-ink hover:border-mustard/50"
+                }`}
+              >
+                <span className="font-display text-lg leading-none font-black">{value}</span>
+                <span
+                  className={`mt-1 text-[10px] leading-none font-bold uppercase ${
+                    active ? "opacity-95" : "text-faded"
+                  }`}
+                >
+                  {CONFIDENCE_LABELS[value]}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-1.5 text-xs text-faded">
+          1 means lost, 5 means you could teach it to a friend.
+        </p>
+        {errors.confidence && (
+          <p className="mt-1.5 text-[13px] font-semibold text-[#C23A1F]" role="alert">
+            {errors.confidence}
+          </p>
+        )}
+      </div>
+
       {previewSubject && form.minutes && Number(form.minutes) > 0 && (
         <p className="mt-4 rounded-xl border border-line px-4 py-3 text-sm font-semibold text-faded">
           Saving:{" "}
           <strong className="text-ink">
             {previewSubject}
-            {form.topic.trim() ? ` · ${form.topic.trim()}` : ""} · {form.minutes} minutes
+            {form.topic.trim() ? ` · ${form.topic.trim()}` : ""} · {form.minutes} minutes ·{" "}
+            {form.confidence}/5 ({CONFIDENCE_LABELS[form.confidence]})
           </strong>
         </p>
       )}
@@ -199,7 +254,7 @@ export function LogForm({
         {editingId ? "Save changes" : "Save study session"}
       </button>
       <p className="mt-3 text-center text-xs text-faded">
-        Subject strength is calculated automatically from your study time and consistency.
+        Future dates, blanks, and impossible numbers are caught before anything is saved.
       </p>
     </form>
   );
