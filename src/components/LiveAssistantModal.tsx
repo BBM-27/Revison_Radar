@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { CheckCircle2, FileText, Mic, MicOff, Send, Volume2, VolumeX, X } from "lucide-react";
+import { CheckCircle2, MessageSquare, Mic, MicOff, PanelRightOpen, Send, Volume2, VolumeX, X } from "lucide-react";
 import { formatMinutes, parseISODate, type Exam, type SubjectStat } from "../lib/study";
 import { playWavBase64, speakText, stopSpeaking } from "../lib/speech";
 import { useHandsFreeVoice } from "../lib/useHandsFreeVoice";
@@ -24,6 +24,8 @@ interface ParsedLog {
 interface LiveAssistantModalProps {
   open: boolean;
   onClose: () => void;
+  showChatSidebar?: boolean;
+  onShowChatSidebarChange?: (open: boolean) => void;
   today: string;
   subjects: string[];
   studentName: string;
@@ -39,6 +41,8 @@ interface LiveAssistantModalProps {
 export function LiveAssistantModal({
   open,
   onClose,
+  showChatSidebar,
+  onShowChatSidebarChange,
   today,
   subjects,
   studentName,
@@ -52,7 +56,13 @@ export function LiveAssistantModal({
 }: LiveAssistantModalProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [showTranscript, setShowTranscript] = useState(false);
+  const [internalShowTranscript, setInternalShowTranscript] = useState(false);
+  const showTranscript = showChatSidebar ?? internalShowTranscript;
+  const setShowTranscript = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === "function" ? next(showTranscript) : next;
+    setInternalShowTranscript(resolved);
+    onShowChatSidebarChange?.(resolved);
+  };
   const [textInput, setTextInput] = useState("");
   const [sending, setSending] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -241,22 +251,23 @@ export function LiveAssistantModal({
         document.body,
       )}
 
-      {/* Optional Translucent Transcript Drawer (only shown when Transcribe is toggled) */}
+      {/* Right-Side AI Chatbot Assistant Sidebar */}
       {showTranscript && (
-        <div
+        <aside
           role="dialog"
-          aria-label="Live transcript"
-          className="fade-in fixed inset-x-4 bottom-36 z-[60] mx-auto flex max-h-[55vh] max-w-lg flex-col rounded-2xl border border-white/20 bg-[#0c0f14]/45 p-4 text-ink shadow-2xl backdrop-blur-md md:bottom-24"
+          aria-label="AI Chatbot Assistant"
+          className="slide-in-right fixed inset-y-0 right-0 z-[70] flex w-full max-w-sm flex-col border-l border-line bg-[#0c0f14]/95 p-4 text-ink shadow-2xl backdrop-blur-md"
         >
-          <div className="flex items-center justify-between border-b border-line pb-2.5">
-            <span className="text-xs font-bold tracking-wide text-mustard uppercase">
-              Transcript
-            </span>
+          <div className="flex items-center justify-between border-b border-line pb-3">
+            <div className="flex items-center gap-2">
+              <MessageSquare className="h-4 w-4 text-mustard" />
+              <span className="text-sm font-bold text-ink">AI Chatbot Assistant</span>
+            </div>
             <button
               type="button"
               onClick={() => setShowTranscript(false)}
-              aria-label="Hide transcript"
-              className="grid h-7 w-7 place-items-center rounded-lg text-faded hover:text-ink"
+              aria-label="Close chat sidebar"
+              className="grid h-8 w-8 place-items-center rounded-lg text-faded hover:bg-white/10 hover:text-ink"
             >
               <X className="h-4 w-4" />
             </button>
@@ -264,8 +275,8 @@ export function LiveAssistantModal({
 
           <div ref={scrollRef} className="mt-3 flex-1 space-y-2.5 overflow-y-auto pr-1">
             {messages.length === 0 ? (
-              <p className="py-4 text-center text-xs text-faded">
-                No conversation yet — speak naturally to ask a doubt or log a session.
+              <p className="py-6 text-center text-xs leading-relaxed text-faded">
+                Ask any study doubt, plan a topic, or log a session by typing below or speaking live.
               </p>
             ) : (
               messages.map((msg) => (
@@ -277,7 +288,7 @@ export function LiveAssistantModal({
                     className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${
                       msg.role === "user"
                         ? "bg-mustard font-semibold text-[#08090c]"
-                        : "border border-line bg-white/[0.04] text-ink"
+                        : "border border-line bg-white/[0.05] text-ink"
                     }`}
                   >
                     {msg.text}
@@ -297,8 +308,8 @@ export function LiveAssistantModal({
               type="text"
               value={textInput}
               onChange={(e) => setTextInput(e.target.value)}
-              placeholder="Type a doubt or session…"
-              aria-label="Type to live assistant"
+              placeholder="Type a doubt or study log…"
+              aria-label="Type to AI chatbot assistant"
               className="input min-w-0 flex-1 text-xs"
             />
             <button
@@ -310,7 +321,7 @@ export function LiveAssistantModal({
               <Send className="h-4 w-4" />
             </button>
           </form>
-        </div>
+        </aside>
       )}
 
       {/* Compact Floating Live Control Dock with Always-Visible Prompt Box */}
@@ -371,8 +382,8 @@ export function LiveAssistantModal({
                   : "border-line text-ink hover:border-mustard/50"
               }`}
             >
-              <FileText className="h-3.5 w-3.5" />
-              Transcribe
+              <PanelRightOpen className="h-3.5 w-3.5" />
+              Chat sidebar
             </button>
 
             <button

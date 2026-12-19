@@ -106,9 +106,9 @@ function loadGoalSetAt(): string | null {
 function loadEntries(): StudyEntry[] {
   try {
     const raw = window.localStorage.getItem(ENTRIES_KEY);
-    if (raw === null) return sampleEntries(); // first visit: fictional demo week
+    if (raw === null) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return sampleEntries();
+    if (!Array.isArray(parsed)) return [];
     return parsed.filter(
       (e) =>
         e &&
@@ -119,28 +119,28 @@ function loadEntries(): StudyEntry[] {
         typeof e.confidence === "number",
     );
   } catch {
-    return sampleEntries();
+    return [];
   }
 }
 
 function loadGoal(): number {
   try {
     const raw = window.localStorage.getItem(GOAL_KEY);
-    const value = raw === null ? SAMPLE_GOAL_HOURS : Number(raw);
-    return Number.isFinite(value) && value > 0 ? value : SAMPLE_GOAL_HOURS;
+    const value = raw === null ? 10 : Number(raw);
+    return Number.isFinite(value) && value > 0 ? value : 10;
   } catch {
-    return SAMPLE_GOAL_HOURS;
+    return 10;
   }
 }
 
 function loadExams(): Exam[] {
   try {
     const raw = window.localStorage.getItem(EXAMS_KEY);
-    if (raw === null) return sampleExams();
+    if (raw === null) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : sampleExams();
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    return sampleExams();
+    return [];
   }
 }
 
@@ -227,6 +227,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>("dashboard");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [liveOpen, setLiveOpen] = useState(false);
+  const [chatSidebarOpen, setChatSidebarOpen] = useState(false);
   const [logModalOpen, setLogModalOpen] = useState(false);
   const [today] = useState(todayISO);
   const [entries, setEntries] = useState<StudyEntry[]>(loadEntries);
@@ -1825,6 +1826,10 @@ export default function App() {
             subjects={knownSubjects}
             onExit={() => switchTab("dashboard")}
             onOpenLiveAi={() => setLiveOpen(true)}
+            onOpenChat={() => {
+              setLiveOpen(true);
+              setChatSidebarOpen(true);
+            }}
             onFinishFocus={(subject, minutes) => {
               prefillForm(subject, minutes);
               switchTab("dashboard");
@@ -2107,7 +2112,12 @@ export default function App() {
 
       <LiveAssistantModal
         open={liveOpen}
-        onClose={() => setLiveOpen(false)}
+        onClose={() => {
+          setLiveOpen(false);
+          setChatSidebarOpen(false);
+        }}
+        showChatSidebar={chatSidebarOpen}
+        onShowChatSidebarChange={setChatSidebarOpen}
         today={today}
         subjects={knownSubjects}
         studentName={studentName}

@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  MessageSquare,
   Minus,
   Pause,
   Play,
@@ -236,12 +237,14 @@ export function StudyZoneView({
   subjects,
   onExit,
   onOpenLiveAi,
+  onOpenChat,
   onFinishFocus,
   onToast,
 }: {
   subjects: string[];
   onExit: () => void;
   onOpenLiveAi: () => void;
+  onOpenChat?: () => void;
   onFinishFocus: (subject: string, minutes: number) => void;
   onToast: (message: string) => void;
 }) {
@@ -368,6 +371,15 @@ export function StudyZoneView({
           >
             <Radio className="h-3.5 w-3.5" /> AI Live
           </button>
+          {onOpenChat && (
+            <button
+              type="button"
+              onClick={onOpenChat}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-mustard/40 bg-mustard/15 px-3 text-xs font-bold text-mustard transition hover:bg-mustard hover:text-[#08090c]"
+            >
+              <MessageSquare className="h-3.5 w-3.5" /> Chat Sidebar
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {

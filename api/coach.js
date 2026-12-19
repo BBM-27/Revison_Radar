@@ -21,7 +21,7 @@ function isRateLimited(ip) {
   return false;
 }
 
-async function callGemini(apiKey, parts, temperature = 0.2, maxOutputTokens = 280) {
+async function callGemini(apiKey, parts, temperature = 0.2, maxOutputTokens = 2048) {
   for (const model of ["gemini-3.5-flash-lite", "gemini-flash-latest"]) {
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -42,7 +42,7 @@ async function callGemini(apiKey, parts, temperature = 0.2, maxOutputTokens = 28
   return null;
 }
 
-async function callGroqChat(apiKey, prompt, maxTokens = 280) {
+async function callGroqChat(apiKey, prompt, maxTokens = 2048) {
   const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -536,10 +536,10 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
         if (fileBase64 && fileMimeType) {
           parts.push({ inlineData: { mimeType: fileMimeType, data: fileBase64 } });
         }
-        raw = await callGemini(geminiKey, parts, 0.2, 2200);
+        raw = await callGemini(geminiKey, parts, 0.2, 4096);
       }
       if (!raw && groqKey && syllabusText) {
-        raw = await callGroqChat(groqKey, syllabusPrompt, 2000);
+        raw = await callGroqChat(groqKey, syllabusPrompt, 4000);
       }
       if (!raw) {
         return res.status(502).json({ error: "Could not analyze syllabus. Try a clearer file or paste the text." });
@@ -551,15 +551,22 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
     }
   }
 
-  /* ---- Text-only AI Study Coach ---- */
-  const question = String(body.question || "").trim().slice(0, 400);
+  /* ---- Text-only AI Study Coach (Full Preparation Guide Skill) ---- */
+  const question = String(body.question || "").trim().slice(0, 1200);
   if (!question) {
     return res.status(400).json({ error: "Question is required." });
   }
 
   const contextSummary = buildContextSummary(body);
-  const prompt = `You are Revision Radar's concise, practical AI Study Coach.
-Use ONLY the student's live dashboard data below to give specific, encouraging, actionable advice in 3-4 short bullet points or sentences (under 100 words). Do not invent numbers.
+  const prompt = `You are Revision Radar's expert AI Study Coach & Preparation Guide.
+Follow these built-in student coaching skills so ANY answer is immediately useful for exam prep:
+1. Grounding Skill: Use the student's live dashboard data below without inventing numbers.
+2. Clarity Skill: Organize longer answers with clear headings and bullet points so students can scan quickly.
+3. Active-Recall Skill: Include concrete practice techniques (self-testing, timed drills, worked problems, teach-back) instead of vague "read again" advice.
+4. Pacing Skill: Break study plans into realistic timed blocks (e.g., 25m/45m sprints with short breaks) prioritizing weakest and neglected subjects first.
+5. Pitfall Skill: Note common mistakes to avoid for the topic/exam when relevant.
+
+Give a thorough, helpful answer tailored to what the student asked (for full study plans or chapter explanations, write a complete, step-by-step guide).
 
 Dashboard Data:
 ${contextSummary}
@@ -568,11 +575,11 @@ Student Question: ${question}`;
 
   try {
     if (geminiKey) {
-      const reply = await callGemini(geminiKey, [{ text: prompt }], 0.4, 260);
+      const reply = await callGemini(geminiKey, [{ text: prompt }], 0.45, 2048);
       if (reply) return res.status(200).json({ reply, provider: "gemini" });
     }
     if (groqKey) {
-      const reply = await callGroqChat(groqKey, prompt);
+      const reply = await callGroqChat(groqKey, prompt, 2048);
       if (reply) return res.status(200).json({ reply, provider: "groq" });
     }
     return res.status(502).json({ error: "Upstream AI provider error." });
