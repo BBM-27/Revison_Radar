@@ -2,7 +2,7 @@ import { useState } from "react";
 import { CalendarClock, Sparkles } from "lucide-react";
 import { diffDaysISO, todayISO, type Exam, type StudyEntry, type SubjectStat } from "../lib/study";
 import { AiCoach } from "./AiCoach";
-import { SyllabusPlanner } from "./SyllabusPlanner";
+import { SyllabusPlanner, type SyllabusPlan } from "./SyllabusPlanner";
 
 type HubSection = "exams" | "ai";
 
@@ -18,6 +18,7 @@ export function ExamAiHub({
   neglected,
   onAddExam,
   onDeleteExam,
+  onSyllabusCreated,
   onPrefill,
   onToast,
 }: {
@@ -32,6 +33,7 @@ export function ExamAiHub({
   neglected: { subject: string; daysSince: number; lastTopic: string }[];
   onAddExam: (exam: Exam) => void;
   onDeleteExam: (id: string) => void;
+  onSyllabusCreated?: (plan: SyllabusPlan) => void;
   onPrefill: (subject: string, minutes?: number, topic?: string) => void;
   onToast: (message: string) => void;
 }) {
@@ -130,6 +132,7 @@ export function ExamAiHub({
             neglected={neglected}
             onAddExam={onAddExam}
             onDeleteExam={onDeleteExam}
+            onSyllabusCreated={onSyllabusCreated}
             onPrefill={onPrefill}
             onToast={onToast}
           />

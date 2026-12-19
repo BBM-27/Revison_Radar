@@ -467,7 +467,11 @@ Text: "${transcript}"`;
   if (body.mode === "analyze_syllabus") {
     const examTitle = String(body.examTitle || "Upcoming Exam").trim().slice(0, 100);
     const examDate = String(body.examDate || "").trim().slice(0, 20);
-    const today = String(body.today || new Date().toISOString().slice(0, 10)).trim().slice(0, 20);
+    const today = String(
+      body.today || new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10),
+    )
+      .trim()
+      .slice(0, 20);
     const daysRemaining = Math.max(1, Number(body.daysRemaining) || 14);
     const syllabusText = String(body.syllabusText || "").trim().slice(0, 14000);
     const fileBase64 = typeof body.fileBase64 === "string" ? body.fileBase64 : "";

@@ -23,6 +23,7 @@ interface LogFormProps {
   onUpdate: (patch: Partial<LogFormState>) => void;
   onSubmit: (e: FormEvent) => void;
   onCancelEdit: () => void;
+  embedded?: boolean;
 }
 
 export function LogForm({
@@ -37,9 +38,10 @@ export function LogForm({
   onUpdate,
   onSubmit,
   onCancelEdit,
+  embedded = false,
 }: LogFormProps) {
   return (
-    <form onSubmit={onSubmit} noValidate className="card mt-5 p-5 sm:p-6">
+    <form onSubmit={onSubmit} noValidate className={embedded ? "mt-4" : "card mt-5 p-5 sm:p-6"}>
       {editingId && (
         <div className="mb-5 flex items-center gap-3 rounded-2xl bg-highlight px-4 py-3 text-sm font-bold">
           <Pencil className="h-4.5 w-4.5 shrink-0" />
@@ -69,7 +71,7 @@ export function LogForm({
             aria-invalid={Boolean(errors.date)}
           />
           {errors.date && (
-            <p className="mt-1.5 text-[13px] font-semibold text-[#C23A1F]" role="alert">
+            <p className="mt-1.5 text-[13px] font-semibold text-[#fca5a5]" role="alert">
               {errors.date}
             </p>
           )}
@@ -95,7 +97,7 @@ export function LogForm({
             <option value={otherKey}>Another subject…</option>
           </select>
           {errors.subject && (
-            <p className="mt-1.5 text-[13px] font-semibold text-[#C23A1F]" role="alert">
+            <p className="mt-1.5 text-[13px] font-semibold text-[#fca5a5]" role="alert">
               {errors.subject}
             </p>
           )}
@@ -117,7 +119,7 @@ export function LogForm({
             aria-invalid={Boolean(errors.customSubject)}
           />
           {errors.customSubject && (
-            <p className="mt-1.5 text-[13px] font-semibold text-[#C23A1F]" role="alert">
+            <p className="mt-1.5 text-[13px] font-semibold text-[#fca5a5]" role="alert">
               {errors.customSubject}
             </p>
           )}
@@ -177,7 +179,7 @@ export function LogForm({
           ))}
         </div>
         {errors.minutes && (
-          <p className="mt-1.5 text-[13px] font-semibold text-[#C23A1F]" role="alert">
+          <p className="mt-1.5 text-[13px] font-semibold text-[#fca5a5]" role="alert">
             {errors.minutes}
           </p>
         )}
@@ -229,7 +231,7 @@ export function LogForm({
           1 means lost, 5 means you could teach it to a friend.
         </p>
         {errors.confidence && (
-          <p className="mt-1.5 text-[13px] font-semibold text-[#C23A1F]" role="alert">
+          <p className="mt-1.5 text-[13px] font-semibold text-[#fca5a5]" role="alert">
             {errors.confidence}
           </p>
         )}

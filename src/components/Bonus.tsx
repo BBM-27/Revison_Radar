@@ -395,7 +395,7 @@ export function ExamCountdown({
           />
         </div>
         {error && (
-          <p className="mt-2 text-sm font-semibold text-[#C23A1F]" role="alert">
+          <p className="mt-2 text-sm font-semibold text-[#fca5a5]" role="alert">
             {error}
           </p>
         )}

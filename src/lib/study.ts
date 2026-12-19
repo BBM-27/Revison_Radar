@@ -240,7 +240,7 @@ export function computeSessionConfidence(minutes: number, date: string, today = 
   return Math.max(1, Math.min(5, durPts + recPts));
 }
 
-export function groupBySubject(entries: StudyEntry[], today = todayISO()): SubjectStat[] {
+export function groupBySubject(entries: StudyEntry[], _today = todayISO()): SubjectStat[] {
   const map = new Map<string, StudyEntry[]>();
   for (const entry of entries) {
     const list = map.get(entry.subject) ?? [];
@@ -250,13 +250,15 @@ export function groupBySubject(entries: StudyEntry[], today = todayISO()): Subje
   return [...map.entries()]
     .map(([subject, list]) => {
       const newest = sortNewestFirst(list)[0];
-      const strength = computeSubjectEmphasis(list, today);
+      const confidences = list.map((e) => e.confidence);
+      const lowestConfidence = Math.min(...confidences);
+      const averageConfidence = confidences.reduce((a, b) => a + b, 0) / confidences.length;
       return {
         subject,
         minutes: sumMinutes(list),
         sessions: list.length,
-        averageConfidence: strength,
-        lowestConfidence: strength,
+        averageConfidence,
+        lowestConfidence,
         lastDate: newest.date,
         lastTopic: newest.topic,
       };
@@ -269,8 +271,8 @@ export function groupBySubject(entries: StudyEntry[], today = todayISO()): Subje
  * exactly as the problem statement asks. Ties are broken by the lower
  * average confidence, then by less time studied.
  */
-export function weakestSubject(entries: StudyEntry[]): SubjectStat | null {
-  const stats = groupBySubject(entries);
+export function weakestSubject(entries: StudyEntry[], today = todayISO()): SubjectStat | null {
+  const stats = groupBySubject(entries, today);
   if (stats.length === 0) return null;
   return [...stats].sort((a, b) => {
     if (a.lowestConfidence !== b.lowestConfidence) return a.lowestConfidence - b.lowestConfidence;

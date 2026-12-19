@@ -114,6 +114,7 @@ export function SyllabusPlanner({
   neglected,
   onAddExam,
   onDeleteExam,
+  onSyllabusCreated,
   onPrefill,
   onToast,
   embedded = false,
@@ -129,6 +130,7 @@ export function SyllabusPlanner({
   neglected: { subject: string; daysSince: number }[];
   onAddExam: (exam: Exam) => void;
   onDeleteExam: (id: string) => void;
+  onSyllabusCreated?: (plan: SyllabusPlan) => void;
   onPrefill: (subject: string, minutes?: number, topic?: string) => void;
   onToast: (message: string) => void;
   embedded?: boolean;
@@ -359,6 +361,7 @@ export function SyllabusPlanner({
 
       setPlans((prev) => [newPlan, ...prev]);
       setSelectedPlanId(newPlan.id);
+      onSyllabusCreated?.(newPlan);
       setExamTitle("");
       setExamDate("");
       setAttachingToExamId(null);

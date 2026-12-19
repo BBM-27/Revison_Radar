@@ -35,6 +35,14 @@ import { LandingScreen } from "./components/LandingScreen";
 import { LiveAssistantModal } from "./components/LiveAssistantModal";
 import { LogForm, type LogFormState as FormState } from "./components/LogForm";
 import { SubjectDumpling } from "./components/SubjectDumpling";
+import {
+  StudyTaskList,
+  TASKS_STORAGE_KEY,
+  buildTasksFromSyllabus,
+  getExamTaskAlerts,
+  loadStudyTasks,
+  type StudyTask,
+} from "./components/StudyTaskList";
 import { StudyZoneView } from "./components/StudyZoneModal";
 import { VoiceLogger } from "./components/VoiceLogger";
 import {
@@ -43,7 +51,6 @@ import {
   SAMPLE_GOAL_HOURS,
   addDaysISO,
   colourForSubject,
-  computeSessionConfidence,
   currentStreak,
   diffDaysISO,
   entriesInLastSevenDays,
@@ -227,6 +234,7 @@ export default function App() {
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalDraft, setGoalDraft] = useState<string>(() => String(loadGoal()));
   const [exams, setExams] = useState<Exam[]>(loadExams);
+  const [tasks, setTasks] = useState<StudyTask[]>(loadStudyTasks);
 
   const emptyForm: FormState = {
     date: today,
@@ -298,9 +306,9 @@ export default function App() {
   const progressPercent = goalMinutes > 0 ? Math.min(100, (weekMinutes / goalMinutes) * 100) : 0;
   const progressRounded = Math.round((weekMinutes / goalMinutes) * 100) || 0;
 
-  const allStats = groupBySubject(entries);
-  const weekStats = groupBySubject(weekEntries);
-  const weakest = weakestSubject(entries);
+  const allStats = groupBySubject(entries, today);
+  const weekStats = groupBySubject(weekEntries, today);
+  const weakest = weakestSubject(entries, today);
   const neglected = neglectedSubjects(entries, today);
   const streak = currentStreak(entries, today);
   const activeDays = new Set(weekEntries.map((e) => e.date)).size;
@@ -485,7 +493,7 @@ export default function App() {
     const score =
       Number.isInteger(log.confidence) && log.confidence >= 1 && log.confidence <= 5
         ? log.confidence
-        : computeSessionConfidence(log.minutes, log.date, today);
+        : 3;
     setEntries((current) => [
       {
         id: uid(),
@@ -585,8 +593,16 @@ export default function App() {
     }
   }
 
-  const daysSinceGoalSet = goalSetAt ? Math.max(0, diffDaysISO(goalSetAt, today)) : null;
-  const goalLocked = daysSinceGoalSet !== null && daysSinceGoalSet < 7;
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(TASKS_STORAGE_KEY, JSON.stringify(tasks));
+    } catch {
+      /* ignore quota errors */
+    }
+  }, [tasks]);
+
+  const examTaskAlerts = getExamTaskAlerts(exams, tasks, today);
+  const totalAlertsCount = neglected.length + examTaskAlerts.length;
 
   /* ------------------------------ Data tools ------------------------------ */
 
@@ -641,7 +657,7 @@ export default function App() {
       <LandingScreen
         savedName={studentName}
         initialGoalHours={goalHours}
-        goalLocked={goalLocked}
+        goalLocked={false}
         onStart={(name, hours, goalUpdated) => {
           setStudentName(name);
           window.localStorage.setItem(NAME_KEY, name);
@@ -725,9 +741,9 @@ export default function App() {
               className="relative grid h-11 w-11 place-items-center rounded-xl border border-line bg-[#171b22] text-ink transition hover:border-mustard/50"
             >
               <BellRing className="h-4.5 w-4.5 text-coral" />
-              {neglected.length > 0 && (
+              {totalAlertsCount > 0 && (
                 <span className="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-coral px-1 text-[10px] font-black text-white">
-                  {neglected.length}
+                  {totalAlertsCount}
                 </span>
               )}
             </button>
@@ -1013,95 +1029,32 @@ export default function App() {
             </div>
           </div>
 
-          {/* Dashboard Subject Chart + Weakest Subject (IAIB 2026 Section 3) */}
-          <div className="mt-4 grid gap-4 lg:grid-cols-12">
-            <div className="card p-5 lg:col-span-8">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="flex items-center gap-2 font-display text-lg font-bold text-ink">
-                    <BarChart3 className="h-4.5 w-4.5 text-teal-deep" />
-                    Study time per subject
-                  </h3>
-                  <p className="text-xs text-faded">
-                    Last 7 days ({formatDate(weekStart)} – {formatDate(today)}) · {formatMinutes(weekMinutes)} total
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => switchTab("analytics")}
-                  className="text-xs font-bold text-mustard hover:underline"
-                >
-                  Full analytics →
-                </button>
-              </div>
-
-              {weekStats.length === 0 ? (
-                <p className="mt-4 rounded-xl border border-dashed border-line px-4 py-6 text-center text-sm text-faded">
-                  No sessions logged in the last 7 days yet. Log one to draw this chart.
-                </p>
-              ) : (
-                <ul className="mt-4 space-y-3">
-                  {weekStats.map((stat) => {
-                    const colour = colourForSubject(stat.subject);
-                    const maxWeek = Math.max(...weekStats.map((s) => s.minutes), 1);
-                    const share = weekMinutes ? Math.round((stat.minutes / weekMinutes) * 100) : 0;
-                    return (
-                      <li key={stat.subject}>
-                        <div className="flex items-center gap-2 text-xs">
-                          <SubjectDumpling subject={stat.subject} size={22} />
-                          <span className="font-bold text-ink">{stat.subject}</span>
-                          {weakest?.subject === stat.subject && (
-                            <span className="rounded-full bg-[#e85d3f]/15 px-2 py-0.5 text-[10px] font-bold text-[#fca5a5]">
-                              weakest
-                            </span>
-                          )}
-                          <span className="ml-auto font-mono font-bold text-ink tabular-nums">
-                            {formatMinutes(stat.minutes)}{" "}
-                            <span className="text-faded">{share}%</span>
-                          </span>
-                        </div>
-                        <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-cream">
-                          <div
-                            className="bar-grow h-full rounded-full"
-                            style={{
-                              width: `${Math.max(4, (stat.minutes / maxWeek) * 100)}%`,
-                              background: colour.solid,
-                            }}
-                          />
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-
-            <div className="card flex flex-col justify-between p-5 lg:col-span-4">
+          {/* Weakest Subject card on Dashboard (Study time per subject chart lives in Analytics) */}
+          <div className="mt-4">
+            <div className="card flex flex-wrap items-center justify-between gap-4 p-5">
               <div>
                 <p className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-coral">
                   <LifeBuoy className="h-3.5 w-3.5" /> Weakest subject
                 </p>
                 {weakest ? (
-                  <div className="mt-3">
-                    <div className="flex items-center gap-3">
-                      <SubjectDumpling subject={weakest.subject} size={40} />
-                      <div>
-                        <p className="font-display text-2xl font-black text-ink">
-                          {weakest.subject}
-                        </p>
-                        <p className="text-xs font-semibold text-coral">
-                          Lowest confidence: {weakest.lowestConfidence}/5
-                        </p>
-                      </div>
+                  <div className="mt-2 flex items-center gap-3">
+                    <SubjectDumpling subject={weakest.subject} size={40} />
+                    <div>
+                      <p className="font-display text-xl font-black text-ink">
+                        {weakest.subject}
+                        <span className="ml-2 text-xs font-semibold text-coral">
+                          lowest confidence {weakest.lowestConfidence}/5
+                        </span>
+                      </p>
+                      <p className="text-xs text-faded">
+                        Average {weakest.averageConfidence.toFixed(1)}/5 across{" "}
+                        {weakest.sessions} {weakest.sessions === 1 ? "session" : "sessions"}
+                        {weakest.lastTopic ? ` · Last topic: ${weakest.lastTopic}` : ""}
+                      </p>
                     </div>
-                    <p className="mt-3 text-xs leading-relaxed text-faded">
-                      Average confidence {weakest.averageConfidence.toFixed(1)}/5 across{" "}
-                      {weakest.sessions} {weakest.sessions === 1 ? "session" : "sessions"}.
-                      {weakest.lastTopic ? ` Last topic: ${weakest.lastTopic}.` : ""}
-                    </p>
                   </div>
                 ) : (
-                  <p className="mt-3 text-sm text-faded">
+                  <p className="mt-2 text-sm text-faded">
                     Log a session with a confidence rating to identify your weakest subject.
                   </p>
                 )}
@@ -1111,7 +1064,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => prefillForm(weakest.subject, 25, weakest.lastTopic)}
-                  className="mt-4 inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-coral/40 bg-coral/15 text-xs font-bold text-coral transition hover:bg-coral hover:text-white"
+                  className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-coral/40 bg-coral/15 px-4 text-xs font-bold text-coral transition hover:bg-coral hover:text-white"
                 >
                   Revise {weakest.subject} <ArrowRight className="h-3.5 w-3.5" />
                 </button>
@@ -1186,14 +1139,24 @@ export default function App() {
                       <span className="shrink-0 font-mono text-sm font-black text-ink tabular-nums">
                         {formatMinutes(entry.minutes)}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => startEditing(entry)}
-                        aria-label={`Edit ${entry.subject} session`}
-                        className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-line bg-transparent text-faded transition hover:border-mustard/50 hover:text-ink"
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => startEditing(entry)}
+                          aria-label={`Edit ${entry.subject} session`}
+                          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-line bg-transparent text-faded transition hover:border-mustard/50 hover:text-ink"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirm({ kind: "entry", entry })}
+                          aria-label={`Delete ${entry.subject} session`}
+                          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-line bg-transparent text-faded transition hover:border-[#e85d3f]/50 hover:bg-[#e85d3f]/15 hover:text-coral"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </li>
                   );
                 })}
@@ -1649,7 +1612,7 @@ export default function App() {
                 </label>
               </div>
               {rangeBackwards && (
-                <p className="mt-2.5 text-sm font-semibold text-[#C23A1F]" role="alert">
+                <p className="mt-2.5 text-sm font-semibold text-[#fca5a5]" role="alert">
                   The start date is after the end date — swap them around to see results.
                 </p>
               )}
@@ -1801,6 +1764,24 @@ export default function App() {
             />
           </div>
 
+          <StudyTaskList
+            tasks={tasks}
+            subjects={knownSubjects}
+            exams={exams}
+            onAddTask={(task) => {
+              setTasks((prev) => [task, ...prev]);
+              showToast(`Task added: ${task.title}`);
+            }}
+            onToggleTask={(id) =>
+              setTasks((prev) =>
+                prev.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t)),
+              )
+            }
+            onDeleteTask={(id) => setTasks((prev) => prev.filter((t) => t.id !== id))}
+            onClearCompleted={() => setTasks((prev) => prev.filter((t) => !t.completed))}
+            onPrefill={prefillForm}
+          />
+
           <ExamAiHub
             studentName={studentName}
             exams={exams}
@@ -1816,6 +1797,23 @@ export default function App() {
               showToast(`${exam.title} added — ${diffDaysISO(today, exam.date)} days to prepare.`);
             }}
             onDeleteExam={(id) => setExams((current) => current.filter((e) => e.id !== id))}
+            onSyllabusCreated={(plan) => {
+              const generated = buildTasksFromSyllabus(plan, today);
+              setTasks((prev) => [
+                ...prev.filter(
+                  (t) =>
+                    !(
+                      t.source === "syllabus" &&
+                      ((plan.examId && t.examId === plan.examId) ||
+                        t.examTitle?.toLowerCase() === plan.examTitle.toLowerCase())
+                    ),
+                ),
+                ...generated,
+              ]);
+              showToast(
+                `${generated.length} syllabus tasks added to your Task List & Roadmap.`,
+              );
+            }}
             onPrefill={prefillForm}
             onToast={showToast}
           />
@@ -1894,7 +1892,7 @@ export default function App() {
             aria-modal="true"
             aria-label={editingId ? "Edit session" : "Log a session"}
             onClick={(e) => e.stopPropagation()}
-            className="pop max-h-[90vh] w-full max-w-md overflow-y-auto rounded-[1.5rem] border border-white/20 bg-[#0c0f14]/30 p-5 text-ink shadow-2xl backdrop-blur-md sm:p-6"
+            className="pop max-h-[90vh] w-full max-w-md overflow-y-auto rounded-[1.5rem] border border-line bg-[#0c0f14]/90 p-5 text-ink shadow-2xl backdrop-blur-md sm:p-6"
           >
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -1916,6 +1914,7 @@ export default function App() {
             </div>
 
             <LogForm
+              embedded
               idPrefix="modal"
               today={today}
               knownSubjects={knownSubjects}
@@ -1961,6 +1960,40 @@ export default function App() {
             </div>
 
             <div className="mt-4 flex-1 space-y-3 overflow-y-auto">
+              {/* Near-exam incomplete syllabus task alerts */}
+              {examTaskAlerts.map((alert) => (
+                <div
+                  key={alert.exam.id}
+                  className="rounded-xl border border-coral/40 bg-coral/10 p-4"
+                >
+                  <div className="flex items-center gap-2 text-xs font-semibold text-coral">
+                    <TriangleAlert className="h-3.5 w-3.5" />
+                    Exam alert
+                  </div>
+                  <p className="mt-1.5 text-sm font-bold text-ink">
+                    {alert.exam.title}{" "}
+                    {alert.daysLeft === 0
+                      ? "is today"
+                      : `in ${alert.daysLeft} ${alert.daysLeft === 1 ? "day" : "days"}`}
+                  </p>
+                  <p className="mt-1 text-xs text-[#ffd4cb]">
+                    {alert.incompleteCount} syllabus task
+                    {alert.incompleteCount === 1 ? "" : "s"} (
+                    {formatMinutes(alert.incompleteMinutes)}) still incomplete.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotificationsOpen(false);
+                      switchTab("tools");
+                    }}
+                    className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-coral px-3 text-xs font-bold text-white"
+                  >
+                    Open Task List <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+
               {/* Date alert (short) */}
               <div className="rounded-xl border border-line bg-[#171b22] p-4">
                 <div className="flex items-center gap-2 text-xs font-semibold text-coral">
