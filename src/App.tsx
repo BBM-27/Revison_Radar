@@ -29,6 +29,7 @@ import {
 import { FocusTimer } from "./components/Bonus";
 import { CelestialBackground } from "./components/CelestialBackground";
 import { CelestialClock } from "./components/CelestialClock";
+import { ChatSidebar } from "./components/ChatSidebar";
 import { CursorTrail } from "./components/CursorTrail";
 import { ExamAiHub } from "./components/ExamAiHub";
 import { LandingScreen } from "./components/LandingScreen";
@@ -74,7 +75,7 @@ import {
   type Exam,
   type StudyEntry,
 } from "./lib/study";
-import { speakText, unlockAudio } from "./lib/speech";
+import { unlockAudio } from "./lib/speech";
 
 /* ------------------------------------------------------------------ */
 /* Browser storage — no account, no server, refresh-proof              */
@@ -214,6 +215,7 @@ type ConfirmAction =
   | { kind: "entry"; entry: StudyEntry }
   | { kind: "clear" }
   | { kind: "reset" }
+  | { kind: "name" }
   | null;
 
 type TabId = "dashboard" | "history" | "analytics" | "tools" | "study";
@@ -605,6 +607,9 @@ export default function App() {
   const examTaskAlerts = getExamTaskAlerts(exams, tasks, today);
   const totalAlertsCount = neglected.length + examTaskAlerts.length;
 
+  const daysSinceGoalSet = goalSetAt ? Math.max(0, diffDaysISO(goalSetAt, today)) : null;
+  const goalLocked = daysSinceGoalSet !== null && daysSinceGoalSet < 7;
+
   /* ------------------------------ Data tools ------------------------------ */
 
   function runConfirmed() {
@@ -619,6 +624,11 @@ export default function App() {
       cancelEditing();
       clearFilters();
       showToast("All sessions cleared. A clean notebook, ready when you are.");
+    } else if (confirm.kind === "name") {
+      window.localStorage.removeItem(NAME_KEY);
+      setStudentName("");
+      setEntered(false);
+      window.scrollTo({ top: 0 });
     } else {
       setEntries(sampleEntries(today));
       setExams(sampleExams(today));
@@ -658,7 +668,7 @@ export default function App() {
       <LandingScreen
         savedName={studentName}
         initialGoalHours={goalHours}
-        goalLocked={false}
+        goalLocked={goalLocked}
         onStart={(name, hours, goalUpdated) => {
           setStudentName(name);
           window.localStorage.setItem(NAME_KEY, name);
@@ -669,7 +679,6 @@ export default function App() {
           unlockAudio();
           setEntered(true);
           window.scrollTo({ top: 0 });
-          speakText(`Welcome${name ? `, ${name}` : ""} to Revision Radar. Ready for your study sprint?`);
         }}
       />
     );
@@ -784,6 +793,7 @@ export default function App() {
                 onSaveLog={addVoiceEntry}
                 liveOpen={liveOpen}
                 onLiveOpenChange={setLiveOpen}
+                onOpenChat={() => setChatSidebarOpen(true)}
               />
 
               <section
@@ -1345,7 +1355,7 @@ export default function App() {
                 Minutes per day, today in coral. Gaps are information, not failure.
               </p>
 
-              <div className="mt-6 flex h-48 flex-1 gap-1.5 sm:gap-2.5">
+              <div className="mt-6 flex h-52 min-h-52 shrink-0 gap-1.5 sm:gap-2.5">
                 {dailySeries.map((day) => (
                   <div key={day.date} className="flex min-w-0 flex-1 flex-col items-center">
                     <span
@@ -1826,10 +1836,7 @@ export default function App() {
             subjects={knownSubjects}
             onExit={() => switchTab("dashboard")}
             onOpenLiveAi={() => setLiveOpen(true)}
-            onOpenChat={() => {
-              setLiveOpen(true);
-              setChatSidebarOpen(true);
-            }}
+            onOpenChat={() => setChatSidebarOpen(true)}
             onFinishFocus={(subject, minutes) => {
               prefillForm(subject, minutes);
               switchTab("dashboard");
@@ -1876,10 +1883,17 @@ export default function App() {
                 >
                   <Trash2 className="h-4.5 w-4.5" /> Clear my sessions
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirm({ kind: "name" })}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-xl border-[1.5px] border-line bg-paper px-4 text-sm font-bold transition hover:border-pine/40"
+                >
+                  <Pencil className="h-4.5 w-4.5" /> Reset saved name
+                </button>
               </div>
               <p className="mt-3 text-xs text-faded">
-                Restoring the sample brings back the 10-hour goal and the Science reminder,
-                exactly as a first-time visitor sees them.
+                Names are saved separately in each browser. Reset the name on each device;
+                study sessions and goals are kept.
               </p>
             </div>
           </div>
@@ -2112,12 +2126,22 @@ export default function App() {
 
       <LiveAssistantModal
         open={liveOpen}
-        onClose={() => {
-          setLiveOpen(false);
-          setChatSidebarOpen(false);
-        }}
-        showChatSidebar={chatSidebarOpen}
-        onShowChatSidebarChange={setChatSidebarOpen}
+        onClose={() => setLiveOpen(false)}
+        today={today}
+        subjects={knownSubjects}
+        studentName={studentName}
+        weekMinutes={weekMinutes}
+        goalMinutes={goalMinutes}
+        streak={streak}
+        weakest={weakest}
+        neglected={neglected}
+        exams={exams}
+        onSaveLog={addVoiceEntry}
+      />
+
+      <ChatSidebar
+        open={chatSidebarOpen}
+        onClose={() => setChatSidebarOpen(false)}
         today={today}
         subjects={knownSubjects}
         studentName={studentName}
@@ -2195,14 +2219,18 @@ export default function App() {
                 ? "Delete this session?"
                 : confirm.kind === "clear"
                   ? "Clear every session?"
-                  : "Restore the sample week?"}
+                  : confirm.kind === "name"
+                    ? "Reset the saved name?"
+                    : "Restore the sample week?"}
             </h2>
             <p className="mt-2.5 text-sm leading-relaxed text-faded">
               {confirm.kind === "entry"
                 ? `${confirm.entry.subject}${confirm.entry.topic ? ` · ${confirm.entry.topic}` : ""} · ${formatMinutes(confirm.entry.minutes)} on ${formatDateFull(confirm.entry.date)}. Your chart, goal progress and alerts will update straight away. This can't be undone.`
                 : confirm.kind === "clear"
                   ? "All saved study sessions will be removed from this browser. Your weekly goal and exam countdowns stay. This can't be undone."
-                  : "Your current sessions will be replaced with the fictional sample week — 3 hours logged, Science untouched for 3 days, and a 10-hour goal."}
+                  : confirm.kind === "name"
+                    ? "The saved name will be cleared on this device only. Your study sessions, goals and exams will remain. You can enter a name again in setup."
+                    : "Your current sessions will be replaced with the fictional sample week — 3 hours logged, Science untouched for 3 days, and a 10-hour goal."}
             </p>
             <div className="mt-6 grid grid-cols-2 gap-2.5">
               <button
@@ -2219,7 +2247,13 @@ export default function App() {
                   confirm.kind === "reset" ? "bg-pine" : "bg-coral"
                 }`}
               >
-                {confirm.kind === "entry" ? "Delete" : confirm.kind === "clear" ? "Clear all" : "Restore"}
+                {confirm.kind === "entry"
+                  ? "Delete"
+                  : confirm.kind === "clear"
+                    ? "Clear all"
+                    : confirm.kind === "name"
+                      ? "Reset name"
+                      : "Restore"}
               </button>
             </div>
           </div>

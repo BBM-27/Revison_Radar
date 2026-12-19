@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Radio, Sparkles } from "lucide-react";
+import { MessageSquare, Radio } from "lucide-react";
 import type { Exam, SubjectStat } from "../lib/study";
 import { unlockAudio } from "../lib/speech";
 import { LiveAssistantModal } from "./LiveAssistantModal";
@@ -25,6 +25,7 @@ interface VoiceLoggerProps {
   onSaveLog: (log: ParsedVoiceLog) => void;
   liveOpen?: boolean;
   onLiveOpenChange?: (open: boolean) => void;
+  onOpenChat?: () => void;
 }
 
 export function VoiceLogger({
@@ -40,6 +41,7 @@ export function VoiceLogger({
   onSaveLog,
   liveOpen: controlledOpen,
   onLiveOpenChange,
+  onOpenChat,
 }: VoiceLoggerProps) {
   const [internalOpen, setInternalOpen] = useState(false);
   const liveOpen = controlledOpen ?? internalOpen;
@@ -50,21 +52,31 @@ export function VoiceLogger({
 
   return (
     <>
-      <section className="card flex items-center justify-between gap-4 p-4 sm:p-5" aria-label="AI voice assistant">
-        <p className="flex items-center gap-2 text-sm font-bold text-ink">
-          <Sparkles className="h-4 w-4 text-mustard" /> AI Voice Assistant
-        </p>
-
-        <button
-          type="button"
-          onClick={() => {
-            unlockAudio();
-            setLiveOpen(true);
-          }}
-          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl bg-mustard px-5 text-sm font-bold text-[#08090c] transition hover:bg-[#f7c55f]"
-        >
-          <Radio className="h-4.5 w-4.5" /> {liveOpen ? "Live Active" : "Open Live"}
-        </button>
+      <section
+        className="card flex flex-col items-stretch gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:p-5"
+        aria-label="AI voice assistant"
+      >
+        <div className="flex w-full items-center gap-2 sm:w-auto sm:shrink-0">
+          {onOpenChat && (
+            <button
+              type="button"
+              onClick={onOpenChat}
+              className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl border border-mustard/40 bg-mustard/15 px-3 text-sm font-bold text-mustard transition hover:bg-mustard hover:text-[#08090c] sm:flex-none sm:px-4"
+            >
+              <MessageSquare className="h-4 w-4" /> Chat
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              unlockAudio();
+              setLiveOpen(true);
+            }}
+            className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-mustard px-3 text-sm font-bold text-[#08090c] transition hover:bg-[#f7c55f] sm:flex-none sm:px-5"
+          >
+            <Radio className="h-4.5 w-4.5" /> {liveOpen ? "Live Active" : "Open Live"}
+          </button>
+        </div>
       </section>
 
       {controlledOpen === undefined && (

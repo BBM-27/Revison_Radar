@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Mic, Send, Sparkles, Volume2, VolumeX } from "lucide-react";
-import { formatMinutesLong, type Exam, type SubjectStat } from "../lib/study";
-import { speakText, stopSpeaking } from "../lib/speech";
+import { ListTodo, Loader2, Mic, Send, Sparkles, Volume2, VolumeX } from "lucide-react";
+import { diffDaysISO, formatMinutesLong, todayISO, uid, type Exam, type SubjectStat } from "../lib/study";
+import { stopSpeaking } from "../lib/speech";
 import { useHoldToTalk } from "../lib/useHoldToTalk";
-import { AudioVisualizer } from "./AudioVisualizer";
+import { RichMessage } from "./RichMessage";
+import type { SyllabusChapter, SyllabusPlan, SyllabusSubject } from "./SyllabusPlanner";
 
 interface NeglectedItem {
   subject: string;
@@ -20,6 +21,7 @@ interface AiCoachProps {
   neglected: NeglectedItem[];
   exams: Exam[];
   onPrefill: (subject: string, minutes?: number, topic?: string) => void;
+  onSyllabusCreated?: (plan: SyllabusPlan) => void;
   embedded?: boolean;
 }
 
@@ -81,8 +83,9 @@ export function AiCoach(props: AiCoachProps) {
   const [reply, setReply] = useState<string | null>(null);
   const [mode, setMode] = useState<"gemini" | "groq" | "local" | null>(null);
   const [loading, setLoading] = useState(false);
-  const [speaking, setSpeaking] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [taskLoading, setTaskLoading] = useState(false);
+  const [taskNotice, setTaskNotice] = useState("");
 
   useEffect(() => {
     return () => {
@@ -94,11 +97,6 @@ export function AiCoach(props: AiCoachProps) {
     setReply(text);
     setMode(sourceMode);
     setLoading(false);
-    speakText(text, {
-      muted,
-      onStart: () => setSpeaking(true),
-      onEnd: () => setSpeaking(false),
-    });
   }
 
   async function askCoach(promptText: string) {
@@ -139,7 +137,7 @@ export function AiCoach(props: AiCoachProps) {
     deliverReply(buildLocalFallback(props, trimmed), "local");
   }
 
-  const { listening, processing, micStream, micError, setMicError, startHold, stopHold } =
+  const { listening, processing, micError, setMicError, startHold, stopHold } =
     useHoldToTalk({
       onAudioCaptured: async (audioBase64, mimeType) => {
         const res = await fetch("/api/coach", {
@@ -179,8 +177,95 @@ export function AiCoach(props: AiCoachProps) {
     void askCoach(question);
   }
 
+  async function generateTasksFromCoach(textInput: string) {
+    const clean = textInput.trim();
+    if (!clean || taskLoading) return;
+    setTaskLoading(true);
+    setTaskNotice("");
+    const today = todayISO();
+    const upcoming = props.exams.find((e) => e.date >= today);
+    const examDate = upcoming?.date || today;
+    const examTitle = upcoming?.title || "AI Study Plan";
+    const daysRemaining = Math.max(1, upcoming ? diffDaysISO(today, examDate) : 7);
+
+    try {
+      const res = await fetch("/api/coach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "analyze_syllabus",
+          examTitle,
+          examDate,
+          today,
+          daysRemaining,
+          syllabusText: clean,
+          studentName: props.studentName,
+          weekMinutes: props.weekMinutes,
+          goalMinutes: props.goalMinutes,
+          streak: props.streak,
+          weakest: props.weakest,
+          neglected: props.neglected,
+          exams: props.exams,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.plan?.subjects) {
+        setTaskNotice(data?.error || "Could not generate tasks from that text.");
+        return;
+      }
+      const parsedSubjects: SyllabusSubject[] = data.plan.subjects.map(
+        (sub: Record<string, unknown>) => {
+          const chapters: SyllabusChapter[] = Array.isArray(sub.chapters)
+            ? sub.chapters.map((ch: Record<string, unknown>) => ({
+                id: uid(),
+                name: String(ch.name || "Study task").trim(),
+                difficulty: String(ch.difficulty || "Medium").toLowerCase().includes("hard")
+                  ? "Hard"
+                  : String(ch.difficulty || "Medium").toLowerCase().includes("easy")
+                    ? "Easy"
+                    : "Medium",
+                recommendedMinutes: Math.max(15, Number(ch.recommendedMinutes) || 45),
+                notes: String(ch.notes || "").trim(),
+                completed: false,
+              }))
+            : [];
+          return {
+            name: String(sub.name || "General").trim(),
+            difficulty: String(sub.difficulty || "Medium").toLowerCase().includes("hard")
+              ? "Hard"
+              : String(sub.difficulty || "Medium").toLowerCase().includes("easy")
+                ? "Easy"
+                : "Medium",
+            estimatedHours:
+              Number(sub.estimatedHours) ||
+              Math.round((chapters.reduce((s, c) => s + c.recommendedMinutes, 0) / 60) * 10) / 10,
+            chapters,
+          };
+        },
+      );
+
+      const newPlan: SyllabusPlan = {
+        id: uid(),
+        examId: upcoming?.id,
+        examTitle,
+        examDate,
+        createdAt: Date.now(),
+        summary: String(data.plan.summary || `Tasks created from AI Coach.`).trim(),
+        subjects: parsedSubjects,
+        routineSuggestions: Array.isArray(data.plan.routineSuggestions)
+          ? data.plan.routineSuggestions
+          : [],
+      };
+      props.onSyllabusCreated?.(newPlan);
+      setTaskNotice(`Added ${parsedSubjects.reduce((s, x) => s + x.chapters.length, 0)} tasks to your Task List.`);
+    } catch {
+      setTaskNotice("Network error while creating tasks.");
+    } finally {
+      setTaskLoading(false);
+    }
+  }
+
   const targetSubject = props.neglected[0]?.subject ?? props.weakest?.subject;
-  const vizMode = listening ? "listening" : speaking ? "speaking" : "idle";
 
   return (
     <section
@@ -222,16 +307,6 @@ export function AiCoach(props: AiCoachProps) {
             </span>
           )}
         </div>
-      </div>
-
-      {/* Live audio visualizer */}
-      <div className="mt-4 flex items-center gap-3">
-        <div className="flex-1">
-          <AudioVisualizer mode={vizMode} stream={micStream} />
-        </div>
-        <span className="w-24 text-right font-mono text-[11px] text-faded">
-          {listening ? "Listening" : processing ? "Thinking" : speaking ? "Speaking" : "Ready"}
-        </span>
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2">
@@ -285,13 +360,32 @@ export function AiCoach(props: AiCoachProps) {
           <Send className="h-4 w-4" />
           {loading ? "Thinking..." : "Ask"}
         </button>
+        {props.onSyllabusCreated && (
+          <button
+            type="button"
+            disabled={taskLoading || !question.trim()}
+            onClick={() => void generateTasksFromCoach(question)}
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-mustard/50 bg-mustard/15 px-3.5 text-xs font-bold text-mustard transition hover:bg-mustard hover:text-[#08090c] disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            {taskLoading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <ListTodo className="h-4 w-4" />
+            )}
+            Create tasks
+          </button>
+        )}
       </form>
+
+      {taskNotice && (
+        <p className="mt-2.5 text-xs font-semibold text-[#6ee7b7]">{taskNotice}</p>
+      )}
 
       {micError && <p className="mt-2.5 text-xs font-semibold text-coral">{micError}</p>}
 
       {reply && (
-        <div className="mt-4 rounded-2xl border border-line bg-transparent p-4 text-sm leading-relaxed whitespace-pre-line text-ink/90">
-          {reply}
+        <div className="mt-4 rounded-2xl border border-line bg-transparent p-4 text-sm leading-relaxed text-ink/90">
+          <RichMessage text={reply} />
           {targetSubject && (
             <div className="mt-3">
               <button

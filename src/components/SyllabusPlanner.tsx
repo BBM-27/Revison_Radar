@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   BookOpen,
   CalendarClock,
   CheckCircle2,
   Circle,
   Clock3,
-  FileUp,
   Loader2,
   Plus,
   Sparkles,
@@ -63,7 +62,6 @@ export interface SyllabusPlan {
 }
 
 const STORAGE_KEY = "revision-radar-syllabus-plans-v1";
-const MAX_FILE_BYTES = 4 * 1024 * 1024; // 4 MB
 
 function normalizeDifficulty(value: unknown): DifficultyLevel {
   const s = String(value || "").toLowerCase();
@@ -76,19 +74,6 @@ function difficultyBadgeClass(level: DifficultyLevel): string {
   if (level === "Hard") return "border-[#e85d3f]/40 bg-[#e85d3f]/15 text-[#fca5a5]";
   if (level === "Easy") return "border-[#0e8a6d]/40 bg-[#0e8a6d]/15 text-[#6ee7b7]";
   return "border-[#f2b63f]/40 bg-[#f2b63f]/15 text-[#fde68a]";
-}
-
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = typeof reader.result === "string" ? reader.result : "";
-      const comma = result.indexOf(",");
-      resolve(comma >= 0 ? result.slice(comma + 1) : result);
-    };
-    reader.onerror = () => reject(new Error("Could not read file."));
-    reader.readAsDataURL(file);
-  });
 }
 
 function loadPlans(): SyllabusPlan[] {
@@ -136,7 +121,6 @@ export function SyllabusPlanner({
   embedded?: boolean;
 }) {
   const today = todayISO();
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [plans, setPlans] = useState<SyllabusPlan[]>(loadPlans);
   const [selectedPlanId, setSelectedPlanId] = useState<string>(() => loadPlans()[0]?.id ?? "");
@@ -147,12 +131,6 @@ export function SyllabusPlanner({
   const [examDate, setExamDate] = useState("");
   const [attachingToExamId, setAttachingToExamId] = useState<string | null>(null);
   const [syllabusText, setSyllabusText] = useState("");
-  const [selectedFile, setSelectedFile] = useState<{
-    name: string;
-    mimeType: string;
-    base64?: string;
-    text?: string;
-  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -195,40 +173,6 @@ export function SyllabusPlanner({
     setError("");
   }
 
-  async function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setError("");
-
-    if (file.size > MAX_FILE_BYTES) {
-      setError("File is larger than 4 MB. Please upload a smaller PDF/image or paste the text.");
-      return;
-    }
-
-    const isTextFile =
-      file.type.startsWith("text/") ||
-      /\.(txt|md|csv|json)$/i.test(file.name);
-
-    try {
-      if (isTextFile) {
-        const text = await file.text();
-        setSelectedFile({ name: file.name, mimeType: file.type || "text/plain", text });
-        if (!syllabusText.trim()) {
-          setSyllabusText(text.slice(0, 12000));
-        }
-      } else {
-        const base64 = await fileToBase64(file);
-        setSelectedFile({
-          name: file.name,
-          mimeType: file.type || "application/pdf",
-          base64,
-        });
-      }
-    } catch {
-      setError("Could not read that file. Try another file or paste the syllabus text.");
-    }
-  }
-
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError("");
@@ -247,8 +191,8 @@ export function SyllabusPlanner({
       return;
     }
 
-    const textPayload = syllabusText.trim() || selectedFile?.text?.trim() || "";
-    const hasSyllabus = Boolean(textPayload || selectedFile?.base64);
+    const textPayload = syllabusText.trim();
+    const hasSyllabus = Boolean(textPayload);
 
     // 1. Add to Exam Countdown if not attaching to an already-saved exam
     let targetExamId = attachingToExamId;
@@ -292,8 +236,6 @@ export function SyllabusPlanner({
           today,
           daysRemaining,
           syllabusText: textPayload,
-          fileBase64: selectedFile?.base64 || "",
-          fileMimeType: selectedFile?.mimeType || "",
           studentName,
           weekMinutes,
           goalMinutes,
@@ -303,9 +245,12 @@ export function SyllabusPlanner({
           exams,
         }),
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok || !data?.plan) {
-        setError(data?.error || "Could not analyze syllabus right now.");
+        setError(
+          data?.error ||
+            `Could not analyze syllabus (HTTP ${response.status}). Make sure the dev server is running and GEMINI_API_KEY is set.`,
+        );
         return;
       }
 
@@ -352,7 +297,6 @@ export function SyllabusPlanner({
         examId: targetExamId,
         examTitle: cleanTitle,
         examDate,
-        fileName: selectedFile?.name,
         createdAt: Date.now(),
         summary: String(rawPlan.summary || `Syllabus mapped for ${cleanTitle}.`).trim(),
         subjects: parsedSubjects,
@@ -366,8 +310,6 @@ export function SyllabusPlanner({
       setExamDate("");
       setAttachingToExamId(null);
       setSyllabusText("");
-      setSelectedFile(null);
-      if (fileInputRef.current) fileInputRef.current.value = "";
       onToast(`Syllabus mapped for ${cleanTitle} (${parsedSubjects.length} subjects).`);
     } catch {
       setError("Network error while analyzing syllabus.");
@@ -445,9 +387,7 @@ export function SyllabusPlanner({
     };
   }, [activePlan, entries, today]);
 
-  const hasSyllabusInput = Boolean(
-    syllabusText.trim() || selectedFile?.text?.trim() || selectedFile?.base64,
-  );
+  const hasSyllabusInput = Boolean(syllabusText.trim());
 
   return (
     <section
@@ -544,7 +484,7 @@ export function SyllabusPlanner({
                       onClick={() => startAttachSyllabus(exam)}
                       className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-line px-3 text-xs font-bold text-faded transition hover:border-mustard hover:text-mustard"
                     >
-                      <FileUp className="h-3.5 w-3.5" /> Attach Syllabus
+                      <BookOpen className="h-3.5 w-3.5" /> Attach Syllabus
                     </button>
                   )}
 
@@ -638,34 +578,10 @@ export function SyllabusPlanner({
           </label>
         </div>
 
-        <div className="mt-4 grid gap-3 lg:grid-cols-12">
-          <div className="lg:col-span-5">
+        <div className="mt-4">
+          <label className="block">
             <span className="text-xs font-bold tracking-wider text-faded uppercase">
-              Syllabus file (optional)
-            </span>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".txt,.md,.csv,.pdf,image/png,image/jpeg,image/webp"
-              onChange={handleFileChange}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="mt-1.5 flex min-h-24 w-full flex-col items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-dashed border-line px-4 py-3 text-center transition hover:border-mustard hover:bg-mustard/5"
-            >
-              <FileUp className="h-5 w-5 text-mustard" />
-              <span className="text-sm font-bold text-ink">
-                {selectedFile ? selectedFile.name : "Upload PDF, image, or .txt"}
-              </span>
-              <span className="text-xs text-faded">Max 4 MB · or paste chapters on the right</span>
-            </button>
-          </div>
-
-          <label className="block lg:col-span-7">
-            <span className="text-xs font-bold tracking-wider text-faded uppercase">
-              Or paste syllabus chapters (optional)
+              Paste syllabus chapters (optional)
             </span>
             <textarea
               rows={4}

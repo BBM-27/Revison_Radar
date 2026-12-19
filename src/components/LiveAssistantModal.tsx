@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { CheckCircle2, MessageSquare, Mic, MicOff, PanelRightOpen, Send, Volume2, VolumeX, X } from "lucide-react";
+import { Mic, MicOff, Send, Volume2, VolumeX, X } from "lucide-react";
 import { formatMinutes, parseISODate, type Exam, type SubjectStat } from "../lib/study";
 import { playWavBase64, speakText, stopSpeaking } from "../lib/speech";
 import { useHandsFreeVoice } from "../lib/useHandsFreeVoice";
@@ -251,78 +251,7 @@ export function LiveAssistantModal({
         document.body,
       )}
 
-      {/* Right-Side AI Chatbot Assistant Sidebar */}
-      {showTranscript && (
-        <aside
-          role="dialog"
-          aria-label="AI Chatbot Assistant"
-          className="slide-in-right fixed inset-y-0 right-0 z-[70] flex w-full max-w-sm flex-col border-l border-line bg-[#0c0f14]/95 p-4 text-ink shadow-2xl backdrop-blur-md"
-        >
-          <div className="flex items-center justify-between border-b border-line pb-3">
-            <div className="flex items-center gap-2">
-              <MessageSquare className="h-4 w-4 text-mustard" />
-              <span className="text-sm font-bold text-ink">AI Chatbot Assistant</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowTranscript(false)}
-              aria-label="Close chat sidebar"
-              className="grid h-8 w-8 place-items-center rounded-lg text-faded hover:bg-white/10 hover:text-ink"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-
-          <div ref={scrollRef} className="mt-3 flex-1 space-y-2.5 overflow-y-auto pr-1">
-            {messages.length === 0 ? (
-              <p className="py-6 text-center text-xs leading-relaxed text-faded">
-                Ask any study doubt, plan a topic, or log a session by typing below or speaking live.
-              </p>
-            ) : (
-              messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"}`}
-                >
-                  <div
-                    className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${
-                      msg.role === "user"
-                        ? "bg-mustard font-semibold text-[#08090c]"
-                        : "border border-line bg-white/[0.05] text-ink"
-                    }`}
-                  >
-                    {msg.text}
-                  </div>
-                  {msg.loggedSummary && (
-                    <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#6ee7b7]">
-                      <CheckCircle2 className="h-3 w-3" /> {msg.loggedSummary}
-                    </span>
-                  )}
-                </div>
-              ))
-            )}
-          </div>
-
-          <form onSubmit={handleTextSubmit} className="mt-3 flex gap-2 border-t border-line pt-3">
-            <input
-              type="text"
-              value={textInput}
-              onChange={(e) => setTextInput(e.target.value)}
-              placeholder="Type a doubt or study log…"
-              aria-label="Type to AI chatbot assistant"
-              className="input min-w-0 flex-1 text-xs"
-            />
-            <button
-              type="submit"
-              disabled={sending || !textInput.trim()}
-              aria-label="Send message"
-              className="grid min-h-11 w-11 shrink-0 place-items-center rounded-xl bg-mustard text-[#08090c] disabled:opacity-45"
-            >
-              <Send className="h-4 w-4" />
-            </button>
-          </form>
-        </aside>
-      )}
+      {/* Live AI has no sidebar button — Chat sidebar is opened independently from Dashboard/Study Zone */}
 
       {/* Compact Floating Live Control Dock with Always-Visible Prompt Box */}
       <div
@@ -372,20 +301,6 @@ export function LiveAssistantModal({
           </div>
 
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setShowTranscript((s) => !s)}
-              aria-pressed={showTranscript}
-              className={`inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-bold transition ${
-                showTranscript
-                  ? "border-mustard bg-mustard text-[#08090c]"
-                  : "border-line text-ink hover:border-mustard/50"
-              }`}
-            >
-              <PanelRightOpen className="h-3.5 w-3.5" />
-              Chat sidebar
-            </button>
-
             <button
               type="button"
               onClick={() => {

@@ -6,6 +6,13 @@
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_REQUESTS = 30;
 const rateLimitMap = new Map();
+const GEMINI_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.0-flash",
+  "gemini-flash-latest",
+  "gemini-3.5-flash-lite",
+];
+const FAST_TEXT_MODELS = ["gemini-2.5-flash-lite", ...GEMINI_MODELS];
 
 function isRateLimited(ip) {
   const now = Date.now();
@@ -21,44 +28,62 @@ function isRateLimited(ip) {
   return false;
 }
 
-async function callGemini(apiKey, parts, temperature = 0.2, maxOutputTokens = 2048) {
-  for (const model of ["gemini-3.5-flash-lite", "gemini-flash-latest"]) {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts }],
-          generationConfig: { temperature, maxOutputTokens },
-        }),
-      },
-    );
-    if (!response.ok) continue;
-    const data = await response.json();
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    if (text) return text;
+async function callGemini(
+  apiKey,
+  parts,
+  temperature = 0.2,
+  maxOutputTokens = 2048,
+  models = GEMINI_MODELS,
+) {
+  for (const model of models) {
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts }],
+            generationConfig: { temperature, maxOutputTokens },
+          }),
+        },
+      );
+      if (!response.ok) continue;
+      const data = await response.json();
+      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+      if (text) return text;
+    } catch {
+      continue;
+    }
   }
   return null;
 }
 
 async function callGroqChat(apiKey, prompt, maxTokens = 2048) {
-  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: "llama-3.3-70b-versatile",
-      messages: [{ role: "user", content: prompt }],
-      temperature: 0.3,
-      max_tokens: maxTokens,
-    }),
-  });
-  if (!response.ok) return null;
-  const data = await response.json();
-  return data?.choices?.[0]?.message?.content?.trim() || null;
+  for (const model of ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"]) {
+    try {
+      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.3,
+          max_tokens: maxTokens,
+        }),
+      });
+      if (!response.ok) continue;
+      const data = await response.json();
+      const text = data?.choices?.[0]?.message?.content?.trim();
+      if (text) return text;
+    } catch {
+      continue;
+    }
+  }
+  return null;
 }
 
 async function transcribeWithGroq(apiKey, base64Audio, mimeType, subjectsText) {
@@ -254,7 +279,8 @@ export default async function handler(req, res) {
       .map((m) => `${m.role === "user" ? "Student" : "Assistant"}: ${String(m.text || "").slice(0, 200)}`)
       .join("\n");
 
-    const livePrompt = `You are Revision Radar Live — a friendly, sharp 1-to-1 voice study partner.
+    const livePrompt = audioBase64
+      ? `You are Revision Radar Live — a friendly, sharp 1-to-1 voice study partner.
 You can do THREE things:
 1. If the audio is only background noise, silence, breathing, or unintelligible chatter not directed at you, return intent "ignore" and empty transcript/reply.
 2. If the student is logging or reporting a completed/planned study session (e.g. "Log 45 minutes of Physics Thermodynamics", "I studied Maths for 30 mins"), extract the session AND confirm it concisely.
@@ -276,14 +302,28 @@ Return ONLY valid JSON:
   "log": null or {"subject":"string","topic":"string","minutes":number,"date":"YYYY-MM-DD"}
 }
 
-Pay close attention to exact spoken numbers (15 vs 50 vs 25) and academic terms (Thermodynamics, Calculus, etc.).`;
+Pay close attention to exact spoken numbers (15 vs 50 vs 25) and academic terms (Thermodynamics, Calculus, etc.).`
+      : `You are Revision Radar's concise AI study coach. Answer in at most 60 words, using the dashboard context when relevant. If the student clearly reports a completed study session to log, extract it and confirm briefly; otherwise answer their question. Do not invent session details.
+
+Dashboard: ${contextSummary}
+Today's date: ${today}
+Student message: "${textInput}"
+
+Return ONLY valid JSON:
+{"transcript":"","intent":"answer" or "log_session","reply":"short response","log":null or {"subject":"string","topic":"string","minutes":25,"confidence":3,"date":"YYYY-MM-DD"}}`;
 
     try {
       if (geminiKey) {
         const parts = audioBase64
           ? [{ text: livePrompt }, { inlineData: { mimeType, data: audioBase64 } }]
           : [{ text: livePrompt }];
-        const raw = await callGemini(geminiKey, parts, 0.3, 340);
+        const raw = await callGemini(
+          geminiKey,
+          parts,
+          0.3,
+          audioBase64 ? 340 : 220,
+          audioBase64 ? GEMINI_MODELS : FAST_TEXT_MODELS,
+        );
         if (raw) {
           const obj = parseJsonObject(raw);
           const intent = obj.intent === "log_session" ? "log_session" : obj.intent === "ignore" ? "ignore" : "answer";
@@ -534,7 +574,7 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
       if (geminiKey) {
         const parts = [{ text: syllabusPrompt }];
         if (fileBase64 && fileMimeType) {
-          parts.push({ inlineData: { mimeType: fileMimeType, data: fileBase64 } });
+          parts.push({ inline_data: { mime_type: fileMimeType, data: fileBase64 } });
         }
         raw = await callGemini(geminiKey, parts, 0.2, 4096);
       }
@@ -558,15 +598,16 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
   }
 
   const contextSummary = buildContextSummary(body);
-  const prompt = `You are Revision Radar's expert AI Study Coach & Preparation Guide.
-Follow these built-in student coaching skills so ANY answer is immediately useful for exam prep:
-1. Grounding Skill: Use the student's live dashboard data below without inventing numbers.
-2. Clarity Skill: Organize longer answers with clear headings and bullet points so students can scan quickly.
-3. Active-Recall Skill: Include concrete practice techniques (self-testing, timed drills, worked problems, teach-back) instead of vague "read again" advice.
-4. Pacing Skill: Break study plans into realistic timed blocks (e.g., 25m/45m sprints with short breaks) prioritizing weakest and neglected subjects first.
-5. Pitfall Skill: Note common mistakes to avoid for the topic/exam when relevant.
+  const prompt = `You are Revision Radar's Study Coach & Preparation Guide.
+Go straight to the answer — never introduce yourself or say "I am an AI" / "AI is here to help".
+Follow these skills:
+1. Grounding: Use the student's live dashboard data below without inventing numbers.
+2. Clarity: Organize longer answers with clear headings and bullet points so students can scan quickly.
+3. Active recall: Include concrete practice techniques (self-testing, timed drills, worked problems, teach-back) instead of vague "read again" advice.
+4. Pacing: Break study plans into realistic timed blocks (e.g., 25m/45m sprints with short breaks) prioritizing weakest and neglected subjects first.
+5. Pitfalls: Note common mistakes to avoid when relevant.
 
-Give a thorough, helpful answer tailored to what the student asked (for full study plans or chapter explanations, write a complete, step-by-step guide).
+Give a direct, thorough, helpful answer tailored to the question. Avoid raw comment symbols like "//" and do not wrap headings in cluttered symbols.
 
 Dashboard Data:
 ${contextSummary}
@@ -574,13 +615,13 @@ ${contextSummary}
 Student Question: ${question}`;
 
   try {
-    if (geminiKey) {
-      const reply = await callGemini(geminiKey, [{ text: prompt }], 0.45, 2048);
-      if (reply) return res.status(200).json({ reply, provider: "gemini" });
-    }
     if (groqKey) {
       const reply = await callGroqChat(groqKey, prompt, 2048);
       if (reply) return res.status(200).json({ reply, provider: "groq" });
+    }
+    if (geminiKey) {
+      const reply = await callGemini(geminiKey, [{ text: prompt }], 0.45, 2048);
+      if (reply) return res.status(200).json({ reply, provider: "gemini" });
     }
     return res.status(502).json({ error: "Upstream AI provider error." });
   } catch {

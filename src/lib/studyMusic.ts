@@ -36,9 +36,7 @@ class StudyMusicEngine {
       this.masterGain.gain.value = this.volume;
       this.masterGain.connect(this.ctx.destination);
     }
-    if (this.ctx.state === "suspended") {
-      void this.ctx.resume();
-    }
+    return this.ctx;
   }
 
   public setVolume(val: number) {
@@ -60,10 +58,17 @@ class StudyMusicEngine {
     return this.trackId;
   }
 
-  public start(trackId?: string) {
+  public async start(trackId?: string) {
     if (trackId) this.trackId = trackId;
+    this.playing = false;
     this.stopNodesOnly();
-    this.ensureContext();
+    const context = this.ensureContext();
+    if (context.state !== "running") {
+      await context.resume();
+    }
+    if (context.state !== "running") {
+      throw new Error("The audio context is not running.");
+    }
     this.playing = true;
     this.step = 0;
     this.launchTrack();

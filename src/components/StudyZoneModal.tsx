@@ -248,7 +248,7 @@ export function StudyZoneView({
   onFinishFocus: (subject: string, minutes: number) => void;
   onToast: (message: string) => void;
 }) {
-  const [musicPlaying, setMusicPlaying] = useState(true);
+  const [musicPlaying, setMusicPlaying] = useState(false);
   const [trackIndex, setTrackIndex] = useState(0); // 0..3 built-in, 4 = custom upload slot
   const [customAudio, setCustomAudio] = useState<{ name: string; url: string } | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -260,8 +260,6 @@ export function StudyZoneView({
 
   useEffect(() => {
     studyMusic.setVolume(0.38);
-    studyMusic.start(STUDY_TRACKS[0].id);
-    setMusicPlaying(true);
 
     return () => {
       studyMusic.stop();
@@ -283,7 +281,19 @@ export function StudyZoneView({
     }
   }
 
-  function toggleMusic() {
+  async function startBuiltInTrack(trackId: string) {
+    setMusicPlaying(false);
+    try {
+      await studyMusic.start(trackId);
+      setMusicPlaying(true);
+    } catch (error) {
+      setMusicPlaying(false);
+      console.error("Study music playback failed.", error);
+      onToast("Music could not start. Tap Play again and check your phone's media volume.");
+    }
+  }
+
+  async function toggleMusic() {
     if (isCustomSlot) {
       if (!customAudio) {
         fileInputRef.current?.click();
@@ -305,8 +315,7 @@ export function StudyZoneView({
       setMusicPlaying(false);
     } else if (currentTrack) {
       stopCustomAudio();
-      studyMusic.start(currentTrack.id);
-      setMusicPlaying(true);
+      await startBuiltInTrack(currentTrack.id);
     }
   }
 
@@ -327,8 +336,7 @@ export function StudyZoneView({
 
     stopCustomAudio();
     const nextBuiltIn = STUDY_TRACKS[safeIdx];
-    studyMusic.start(nextBuiltIn.id);
-    setMusicPlaying(true);
+    void startBuiltInTrack(nextBuiltIn.id);
   }
 
   function handleUploadAudio(e: ChangeEvent<HTMLInputElement>) {
@@ -377,7 +385,7 @@ export function StudyZoneView({
               onClick={onOpenChat}
               className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-mustard/40 bg-mustard/15 px-3 text-xs font-bold text-mustard transition hover:bg-mustard hover:text-[#08090c]"
             >
-              <MessageSquare className="h-3.5 w-3.5" /> Chat Sidebar
+              <MessageSquare className="h-3.5 w-3.5" /> Chat
             </button>
           )}
           <button

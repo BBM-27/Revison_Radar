@@ -149,6 +149,7 @@ export function ExamAiHub({
             neglected={neglected}
             exams={exams}
             onPrefill={onPrefill}
+            onSyllabusCreated={onSyllabusCreated}
           />
         )}
       </div>
